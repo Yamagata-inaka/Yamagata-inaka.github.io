@@ -110,6 +110,7 @@ export async function mountCtf({ room, ctx }) {
       if (isStr(a.id, 40) && isStr(a.thing, 40) && isStr(a.title, 40) && isInt(a.stage)) room.enableObject(a.id, { thing: a.thing, title: a.title, stage: a.stage });
     },
     attachToWork(a) {
+      // id と note は任意。付けると、その物（作品につながった物）を、パネルを開くまで光らせて案内を出す
       if (isStr(a.work, 60) && isStr(a.text, 300) && isStr(a.label, 60) && isInt(a.stage)) workExtras.push({ work: a.work, text: a.text, label: a.label, stage: a.stage });
     },
     surfaceText(a) {
@@ -122,12 +123,12 @@ export async function mountCtf({ room, ctx }) {
       if (f && h.args && typeof h.args === 'object') f(h.args);   // 知らない名前は無視する
     });
   }
-  // いちばん新しく開いた段の入口（その段で押せる物にした物）に、まだパネルを開いていなければ、光らせて名札を出し、一覧の横に案内を出す。
+  // いちばん新しく開いた段の入口（その段で押せる物にした物、または作品につなげた物）に、まだパネルを開いていなければ、光らせて名札を出し、一覧の横に案内を出す。
   // 案内の文は仕掛けの note（1段目は note なしなので下の文）。それより後ろの段が開いている（保存した進行から戻した）ときは、その段の入口だけを見る
   const FIRST_NOTE = 'ホワイトボードに書き置きがあります';
   function updateGuide() {
     const n = Math.max(...contents.keys());
-    const h = contents.get(n).hooks.find((x) => x && x.name === 'enableObject' && x.args && isStr(x.args.id, 40));
+    const h = contents.get(n).hooks.find((x) => x && (x.name === 'enableObject' || x.name === 'attachToWork') && x.args && isStr(x.args.id, 40));
     const need = !!h && !noticed.has(n);
     room.pin(need ? h.args.id : null);
     room.setNote(need ? (isStr(h.args.note, 60) ? h.args.note : FIRST_NOTE) : null);
@@ -247,6 +248,14 @@ export async function mountCtf({ room, ctx }) {
         setTimeout(() => { again.textContent = a.label; }, 2000);
       });
       return section('', again);
+    },
+    // 開けない写真の代わりに出す枠（画像は出さない）
+    brokenFrame(a) {
+      if (!isStr(a.text, 120)) return null;
+      const f = el('p', 'ctf-broken', a.text);
+      f.setAttribute('role', 'img');
+      f.setAttribute('aria-label', a.text);
+      return section('', f);
     },
     image(a, c) {
       const asset = isStr(a.asset, 40) ? assetOf(c, a.asset) : null;

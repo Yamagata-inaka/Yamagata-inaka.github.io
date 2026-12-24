@@ -30,6 +30,7 @@
   font: .9rem/1.6 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   background: var(--bg-deep); border: 1px solid var(--line); border-radius: 6px;
 }
+.ctf-broken { margin: 0; padding: 2.5rem 1rem; border: 2px dashed var(--line); border-radius: 6px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 .ctf-image { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
 .ctf-stars { display: block; width: 100%; max-width: 24rem; height: auto; border: 1px solid var(--line); border-radius: 6px; }
 
