@@ -83,7 +83,7 @@ function buildWork(w) {
   return frag;
 }
 
-function buildAbout() {
+function buildAbout(note) {
   const frag = document.createDocumentFragment();
   const head = el('div', 'panel-head');
   head.appendChild(el('h2', 'panel-title', ABOUT.title));
@@ -91,12 +91,15 @@ function buildAbout() {
   frag.appendChild(el('p', 'panel-lead', ABOUT.lead));
   frag.appendChild(section('作り方', ...ABOUT.how.map((t) => el('p', null, t))));
   frag.appendChild(section('リンク', linkList(ABOUT.links)));
+  if (note) frag.appendChild(el('p', 'panel-note', note));
   return frag;
 }
 
 // onRequestClose: 閉じたいと言われたとき（×ボタン、Esc）に呼ぶ。閉じる処理そのものは呼び出し側が行う。
 // barExtra: 上の帯の左に置く要素（2D/3D切替ボタン。パネルが開いている間は裏のページに触れないため）
-export function createPanel({ onRequestClose, barExtra }) {
+// aboutNote: 自己紹介の末尾に足す一文を返す関数（なければ null）。workExtras: 作品紹介の末尾に足す要素を返す関数（なければ null）。
+//   どちらも CTF 用の足しもの。指定がなければ、紹介の中身は何も変わらない。
+export function createPanel({ onRequestClose, barExtra, aboutNote, workExtras }) {
   const dialog = el('dialog', 'panel');
   dialog.setAttribute('aria-labelledby', 'panel-heading');
   const bar = el('div', 'panel-bar');
@@ -123,8 +126,22 @@ export function createPanel({ onRequestClose, barExtra }) {
   }
 
   return {
-    showWork(work, trigger) { this._show(buildWork(work), trigger); },
-    showAbout(trigger) { this._show(buildAbout(), trigger); },
+    showWork(work, trigger) {
+      const content = buildWork(work);
+      const extra = workExtras && workExtras(work);
+      if (extra) content.appendChild(extra);
+      this._show(content, trigger);
+    },
+    showAbout(trigger) { this._show(buildAbout(aboutNote && aboutNote()), trigger); },
+    // 任意の要素を出す（CTF の画面）。題名は .panel-title にしておく
+    showNode(node, trigger) { this._show(node, trigger); },
+    showNotice(title, text, trigger) {
+      const frag = document.createDocumentFragment();
+      const head = el('div', 'panel-head');
+      head.appendChild(el('h2', 'panel-title', title));
+      frag.append(head, el('p', 'panel-lead', text));
+      this._show(frag, trigger);
+    },
     _show(content, trigger) {
       if (!dialog.open) {
         opener = trigger || document.activeElement;

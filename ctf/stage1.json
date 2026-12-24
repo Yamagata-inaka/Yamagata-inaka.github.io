@@ -1,0 +1,57 @@
+{
+  "stage": 1,
+  "title": "ホワイトボード：書き置き",
+  "body": "ホワイトボードに書き置きが残されています。読んで、合言葉を見つけてください。",
+  "hooks": [
+    {
+      "name": "enableObject",
+      "args": {
+        "id": "whiteboard",
+        "thing": "ホワイトボード",
+        "title": "書き置き",
+        "stage": 1
+      }
+    },
+    {
+      "name": "surfaceText",
+      "args": {
+        "id": "whiteboard",
+        "lines": [
+          "いらっしゃい。少し出かけています。",
+          "戻るまで、部屋のものは自由に調べてかまいません。",
+          "最初の合言葉の前半はここに書いておきます: YMGT{v13w_",
+          "後半は、この部屋の設計図に書きました。",
+          "P.S. Never reuse a key. Not for doors, not for ciphers."
+        ]
+      }
+    },
+    {
+      "name": "monoBlock",
+      "args": {
+        "label": "書き置き",
+        "lines": [
+          "いらっしゃい。少し出かけています。",
+          "戻るまで、部屋のものは自由に調べてかまいません。",
+          "最初の合言葉の前半はここに書いておきます: YMGT{v13w_",
+          "後半は、この部屋の設計図に書きました。",
+          "P.S. Never reuse a key. Not for doors, not for ciphers."
+        ]
+      }
+    },
+    {
+      "name": "stagePanel",
+      "args": {
+        "hints": [
+          "「設計図」は、このページの元になっているファイルのことです。",
+          "ページのソースを表示してみてください（右クリックの「ページのソースを表示」、または Ctrl+U）。",
+          "<!-- で始まる行を探し、前半とつなげて入れてください。"
+        ]
+      }
+    }
+  ],
+  "assets": {},
+  "next": {
+    "stage": 2,
+    "file": "stage2.enc"
+  }
+}

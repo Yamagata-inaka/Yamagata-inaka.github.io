@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "stages": [
+    {
+      "n": 1,
+      "file": "stage1.json"
+    },
+    {
+      "n": 2,
+      "file": "stage2.enc"
+    }
+  ],
+  "pending": [
+    3,
+    4,
+    5
+  ]
+}

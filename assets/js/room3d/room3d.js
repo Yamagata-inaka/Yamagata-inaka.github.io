@@ -138,6 +138,40 @@ function screenTexture() {
   return t;
 }
 
+// 手書き風の文字（1文字ずつ少しずらし、傾ける）。面の大きさ w×h（部屋の単位）に合わせて描く
+const HAND_FONT = '"Segoe Print","Bradley Hand","Chalkboard SE","Klee One","Yusei Magic","Zen Kurenaido","Comic Sans MS","Noto Sans JP",cursive';
+function handwritingTexture(lines, w, h, bg) {
+  const S = 10, cv = document.createElement('canvas');
+  cv.width = Math.round(w * S); cv.height = Math.round(h * S);
+  const c2 = cv.getContext('2d');
+  c2.fillStyle = bg; c2.fillRect(0, 0, cv.width, cv.height);
+  const margin = cv.width * 0.05;
+  c2.textBaseline = 'alphabetic';
+  // いちばん長い行が幅に収まる大きさにする（行の高さにも収める）
+  c2.font = '100px ' + HAND_FONT;
+  const widest = Math.max(1, ...lines.map((t) => c2.measureText(t).width));
+  const size = Math.min(100 * (cv.width - margin * 2) / widest, (cv.height - margin * 2) / (lines.length * 1.35));
+  c2.font = size + 'px ' + HAND_FONT;
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 - 0.5; };
+  c2.fillStyle = '#0b1740';
+  lines.forEach((t, i) => {
+    let x = margin + rnd() * size * 0.3;
+    const y = margin + size * 1.05 + i * size * 1.35 + rnd() * size * 0.1;
+    for (const ch of t) {
+      c2.save();
+      c2.translate(x, y + rnd() * size * 0.08);
+      c2.rotate(rnd() * 0.09);
+      c2.fillText(ch, 0, 0);
+      c2.restore();
+      x += c2.measureText(ch).width * (1 + rnd() * 0.04);
+    }
+  });
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // ---- 部屋を組む（画面や DOM には触れない） ----
 function buildRoom() {
   const scene = new THREE.Scene();
@@ -187,7 +221,7 @@ function buildRoom() {
     if (g1.pos.length) meshes.push(add(new THREE.Mesh(toGeometry(g1), new THREE.MeshBasicMaterial({ vertexColors: true })), o.id));
     const box = new THREE.Box3();
     meshes.forEach((m) => { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); });
-    objects[o.id] = { def: o, parts, meshes, litMat, box, interactive: !!o.target };
+    objects[o.id] = { def: o, parts, meshes, litMat, box, interactive: !!o.target, target: o.target, thing: o.thing, surfaceMats: [] };
   });
   // モニターの文字（Canvas）。画面は椅子のほうの面（+Z）
   const screen = OBJECTS.find((o) => o.id === 'monitor').parts.find((p) => p.detail === 'screen');
@@ -343,12 +377,12 @@ export function mountRoom3d(root, works, { open }) {
 
   const room = buildRoom();
   const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 20, 3000);
-  const things = Object.values(room.objects).filter((o) => o.interactive);
+  const things = [];
   const pickables = [...room.statics, ...Object.values(room.objects).flatMap((o) => o.meshes)];
 
-  // 名札と、一覧のボタン
-  things.forEach((o) => {
-    o.label = labelFor(o.def, worksById);
+  // 名札と、一覧のボタン（CTF の仕掛けで、あとから足すこともある）
+  function registerThing(o) {
+    o.label = o.ctfLabel || labelFor(o.def, worksById);
     o.tag = makeTag(o.label);
     room.scene.add(o.tag);
     o.anchor = new THREE.Vector3((o.box.min.x + o.box.max.x) / 2, o.box.max.y + 2, (o.box.min.z + o.box.max.z) / 2);
@@ -356,15 +390,31 @@ export function mountRoom3d(root, works, { open }) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'thing3d';
-    btn.textContent = o.def.thing;
+    btn.textContent = o.thing;
     btn.setAttribute('aria-label', o.label + 'を開く');
-    btn.addEventListener('click', () => open('#' + o.def.target, btn));
+    btn.addEventListener('click', () => open('#' + o.target, btn));
     btn.addEventListener('focus', () => { state.focus = o.def.id; state.last = 'focus'; update(); });
     btn.addEventListener('blur', () => { if (state.focus === o.def.id) { state.focus = null; update(); } });
     li.appendChild(btn);
     ul.appendChild(li);
     o.button = btn;
-  });
+    things.push(o);
+  }
+  function unregisterThing(o) {
+    const id = o.def.id;
+    things.splice(things.indexOf(o), 1);
+    if (state.focus === id) state.focus = null;
+    if (state.hover === id) state.hover = null;
+    if (state.armed === id) state.armed = null;
+    if (shown === id) { shown = null; o.litMat.emissiveIntensity = 0; }
+    room.scene.remove(o.tag);
+    o.tag.material.map.dispose();
+    o.tag.material.dispose();
+    o.button.closest('li').remove();
+    o.button = null;
+    update();
+    request();
+  }
 
   // ---- 表示が変わるときだけ描く ----
   let queued = false;
@@ -383,6 +433,7 @@ export function mountRoom3d(root, works, { open }) {
   // ---- 光らせる物: 一覧で選んだ（キーボード）か、マウスを乗せた/1回触れた（タッチ）か、直前に操作したほう ----
   const state = { focus: null, hover: null, armed: null, last: 'pointer' };
   let shown = null;
+  Object.values(room.objects).filter((o) => o.interactive).forEach(registerThing);
   function update() {
     const id = (state.last === 'focus' ? state.focus : state.hover || state.armed) || null;
     canvas.style.cursor = state.hover ? 'pointer' : '';
@@ -391,6 +442,7 @@ export function mountRoom3d(root, works, { open }) {
     things.forEach((o) => {
       const on = o.def.id === id;
       o.litMat.emissiveIntensity = on ? 0.32 : 0;
+      o.surfaceMats.forEach((m) => { m.emissiveIntensity = on ? 0.32 : 0; });
       o.tag.visible = on;
     });
     request();
@@ -437,11 +489,11 @@ export function mountRoom3d(root, works, { open }) {
     const id = pick(e);
     if (pointerType === 'touch') {            // タッチ: 1回目で名前、2回目で開く（2D版と同じ）
       state.last = 'pointer';
-      if (id && state.armed === id) { state.armed = null; update(); open('#' + room.objects[id].def.target, room.objects[id].button); }
+      if (id && state.armed === id) { state.armed = null; update(); open('#' + room.objects[id].target, room.objects[id].button); }
       else { state.armed = id; update(); }
       return;
     }
-    if (id) open('#' + room.objects[id].def.target, room.objects[id].button);
+    if (id) open('#' + room.objects[id].target, room.objects[id].button);
   });
 
   function resize() {
@@ -456,6 +508,68 @@ export function mountRoom3d(root, works, { open }) {
   resize();
   render();   // 最初の1枚はここで描く。描けなければ例外になり、2D版に切り替わる
 
-  return { heading };
+  // ---- CTF の仕掛けが使う窓口（決まった操作だけ。復号した中身をプログラムとして実行することはしない） ----
+  const surfaces = [];
+  const ctf = {
+    // 飾りの物を、押せる物にする。名札・段・一覧の名前を決める。作品・自己紹介の物は変えない
+    enableObject(id, { thing, title, stage }) {
+      const o = room.objects[id];
+      if (!o || o.interactive) return false;
+      o.interactive = true;
+      o.ctf = true;
+      o.target = '/ctf/' + stage;
+      o.thing = thing;
+      o.ctfLabel = thing + '：' + title;
+      registerThing(o);
+      request();
+      return true;
+    },
+    // 物の表面に Canvas で文字を描く（壁に貼り付いた物ならその面、そうでなければ正面）
+    surfaceText(id, { lines }) {
+      const o = room.objects[id];
+      if (!o) return false;
+      const p = o.parts.find((q) => q.wall && q.s === 'box') || o.parts.find((q) => q.s === 'box');
+      if (!p) return false;
+      const T = 3, inset = WALL_T + T / 2, gap = T / 2 + 0.2;
+      let w, pos, rotY = 0;
+      const yc = p.z + p.ht / 2;
+      if (p.wall === 'W') { w = p.h; pos = [X(inset) + gap, yc, Z(p.y + p.h / 2)]; rotY = Math.PI / 2; }
+      else if (p.wall === 'E') { w = p.h; pos = [X(ROOM.width - inset) - gap, yc, Z(p.y + p.h / 2)]; rotY = -Math.PI / 2; }
+      else if (p.wall === 'N') { w = p.w; pos = [X(p.x + p.w / 2), yc, Z(inset) + gap]; }
+      else if (p.wall === 'S') { w = p.w; pos = [X(p.x + p.w / 2), yc, Z(ROOM.height - inset) - gap]; rotY = Math.PI; }
+      else { w = p.w; pos = [X(p.x + p.w / 2), yc, Z(p.y + p.h) + 0.2]; }
+      const tex = handwritingTexture(lines, w, p.ht, colorOf(p.tone).getStyle());
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      const mat = new THREE.MeshLambertMaterial({ map: tex, emissive: new THREE.Color('#5dff9a'), emissiveIntensity: shown === id ? 0.32 : 0 });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, p.ht).rotateY(rotY), mat);
+      mesh.position.set(...pos);
+      mesh.userData.id = id;
+      room.scene.add(mesh);
+      o.meshes.push(mesh);
+      o.surfaceMats.push(mat);
+      pickables.push(mesh);
+      surfaces.push({ o, mesh });
+      request();
+      return true;
+    },
+    // 仕掛けで足したものを、全部もとに戻す（「進行を消す」）
+    reset() {
+      surfaces.splice(0).forEach(({ o, mesh }) => {
+        room.scene.remove(mesh);
+        o.meshes.splice(o.meshes.indexOf(mesh), 1);
+        pickables.splice(pickables.indexOf(mesh), 1);
+        o.surfaceMats.splice(o.surfaceMats.indexOf(mesh.material), 1);
+        mesh.material.map.dispose(); mesh.material.dispose(); mesh.geometry.dispose();
+      });
+      Object.values(room.objects).filter((o) => o.ctf).forEach((o) => {
+        unregisterThing(o);
+        o.interactive = false; o.ctf = false;
+        o.target = o.def.target; o.thing = o.def.thing; o.ctfLabel = null;
+      });
+      request();
+    },
+  };
+
+  return { heading, ctf };
   }
 }

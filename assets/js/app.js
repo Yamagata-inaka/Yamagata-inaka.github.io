@@ -63,7 +63,12 @@ async function main() {
   let firstRoute = true;
 
   const requested = new URLSearchParams(location.search).get('view');
-  const ctx = { open(hash, trigger) { lastTrigger = trigger; location.hash = hash; } };
+  // CTF 用: 遷移を履歴に積まずに置き換える（解いて次の段へ進むとき。「閉じる」で部屋に戻れる形を保つ）/ 同じ画面を描き直す
+  const ctx = {
+    open(hash, trigger) { lastTrigger = trigger; location.hash = hash; },
+    replace(hash) { history.replaceState(null, '', location.pathname + location.search + hash); route(); },
+    refresh() { route(); },
+  };
 
   let flat = null;
   let mode = '2d';
@@ -88,16 +93,29 @@ async function main() {
 
   // 3D版を指定したのに2D版になったときは、押すと2D版を指定する（同じ失敗を繰り返さない）
   const nextView = mode === '3d' || requested === '3d' ? '2d' : '3d';
+  // CTF は3D版だけ。3D版のときだけ ctf のコードとファイルを読む（2D版では何も読まない）
+  let ctf = null;
   const panel = createPanel({
     onRequestClose: closePanel,
     barExtra: createToggle(nextView, 'toggle-view toggle-in-panel'),
+    aboutNote: () => (mode === '2d' ? 'CTFはPCの3D版で遊べます' : ctf ? 'この部屋には仕掛けがあります。ホワイトボードから始まります。' : null),
+    workExtras: (w) => (ctf ? ctf.workExtras(w) : null),
   });
   document.body.appendChild(createToggle(nextView, 'toggle-view'));
+  if (mode === '3d') {
+    try {
+      ctf = await (await import('./ctf/ctf.js')).mountCtf({ room: flat.ctf, ctx });
+    } catch (e) {
+      ctf = null;   // CTF が起動できなくても、部屋と作品紹介はそのまま使える
+    }
+  }
 
   function parse() {
     const h = location.hash.replace(/^#/, '');
     if (h === '' || h === '/') return { type: 'room' };
     if (h === '/about') return { type: 'about' };
+    const mc = h.match(/^\/ctf(?:\/([1-9][0-9]?))?$/);
+    if (mc) return { type: 'ctf', n: mc[1] ? Number(mc[1]) : null };
     const m = h.match(/^\/works\/([^/]+)$/);
     if (m) {
       let id;
@@ -121,8 +139,16 @@ async function main() {
       fromRoom = false;
     } else {
       if (current === 'room' && !firstRoute) fromRoom = true;
+      if (r.type === 'ctf' && ctf && r.n && !ctf.isUnlocked(r.n)) {
+        // 解いていない段の URL は、進み具合の画面に戻す（履歴は増やさない）
+        history.replaceState(null, '', location.pathname + location.search + '#/ctf');
+        r = { type: 'ctf', n: null };
+      }
       if (r.type === 'work') panel.showWork(r.work, lastTrigger);
-      else panel.showAbout(lastTrigger);
+      else if (r.type === 'ctf') {
+        if (ctf) panel.showNode(ctf.render(r.n), lastTrigger);
+        else panel.showNotice('CTF', 'CTFはPCの3D版で遊べます', lastTrigger);
+      } else panel.showAbout(lastTrigger);
       current = 'panel';
     }
     firstRoute = false;
