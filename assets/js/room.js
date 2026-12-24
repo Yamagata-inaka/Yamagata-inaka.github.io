@@ -15,7 +15,7 @@ export const TONES = {
   poster1: '#7a3a5a', poster2: '#2f5a8a', posterMark: '#e8d27a',
   cork: '#7a5a34', pin: '#e0584a', rack: '#101612', rackUnit: '#1b251e', led: '#5dff9a',
   door: '#2a2118', brass: '#c9a24a', board: '#e8efe9', ship: '#6e8f7b', tube: '#9bd0b0',
-  sky: '#0c1a3a', moon: '#e8efd0', cable: '#2f4a3a', glass: '#2a5a44',
+  wall: '#101a13', sky: '#0c1a3a', moon: '#e8efd0', cable: '#2f4a3a', glass: '#2a5a44',
 };
 // 自ら光る色（3D の「光る素材」）
 export const GLOW_TONES = ['screen', 'led', 'sky', 'moon'];
@@ -109,3 +109,11 @@ export const CABLES = [
   [[250, 252], [284, 262], [320, 266], [352, 258]],
   [[352, 232], [336, 236], [322, 250]],
 ];
+
+// 床に落とす影の形（2D は描き、3D は床に影の絵を貼る）。影を持たない部品は null
+export function shadowOf(p) {
+  if (p.wall || p.z > 0 || p.flat || p.s === 'line' || p.ht < 4) return null;
+  const o = Math.min(6, 2 + p.ht / 40);
+  if (p.s === 'cyl') return { s: 'cyl', cx: p.cx + o, cy: p.cy + o * 1.2, r: p.r };
+  return { s: 'box', x: p.x + o, y: p.y + o * 1.2, w: p.w, h: p.h };
+}

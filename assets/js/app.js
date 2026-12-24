@@ -1,8 +1,8 @@
 // 入口。URL の # で、部屋（#/）・作品パネル（#/works/<id>）・自己紹介（#/about）を切り替える。
-// 段階2: 2D版だけを出す。3D/2D の自動判定と切替は後の段階。
+// 段階3: 普段は2D版。?view=3d のときだけ3D版（Three.js は3D版のときだけ読む）。
+// 3D/2D の自動判定と切替ボタンは後の段階。
 import { loadWorks } from './works.js';
 import { createPanel } from './panel.js';
-import { mountFlat } from './flat2d/flat.js';
 
 const root = document.getElementById('app');
 
@@ -24,9 +24,12 @@ async function main() {
   let firstRoute = true;
 
   const panel = createPanel({ onRequestClose: closePanel });
-  const flat = mountFlat(root, works, {
-    open(hash, trigger) { lastTrigger = trigger; location.hash = hash; },
-  });
+  const is3d = new URLSearchParams(location.search).get('view') === '3d';
+  const flat = is3d
+    ? (await import('./room3d/room3d.js')).mountRoom3d(root, works)
+    : (await import('./flat2d/flat.js')).mountFlat(root, works, {
+        open(hash, trigger) { lastTrigger = trigger; location.hash = hash; },
+      });
 
   function parse() {
     const h = location.hash.replace(/^#/, '');

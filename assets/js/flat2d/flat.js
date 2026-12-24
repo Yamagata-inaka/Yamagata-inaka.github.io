@@ -1,6 +1,6 @@
 // 2D版: 部屋を真上から見た見取り図（SVG）と、その下の作品一覧。
 // どちらから開いても、同じ紹介パネルが開く。
-import { ROOM, OBJECTS, PROPS, CABLES, TONES, STARS } from '../room.js';
+import { ROOM, OBJECTS, PROPS, CABLES, TONES, STARS, shadowOf } from '../room.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const STATUS_LABEL = { public: '公開中', private: '非公開', wip: '制作中' };
@@ -92,10 +92,10 @@ function detailEl(p) {
 }
 
 function shadowEl(p) {
-  if (p.wall || p.z > 0 || p.flat || p.s === 'line' || p.ht < 4) return null;
-  const o = Math.min(6, 2 + p.ht / 40);
-  if (p.s === 'cyl') return s('circle', { cx: p.cx + o, cy: p.cy + o * 1.2, r: p.r, class: 'shadow' });
-  return s('rect', { x: p.x + o, y: p.y + o * 1.2, width: p.w, height: p.h, rx: 2, class: 'shadow' });
+  const sh = shadowOf(p);
+  if (!sh) return null;
+  if (sh.s === 'cyl') return s('circle', { cx: sh.cx, cy: sh.cy, r: sh.r, class: 'shadow' });
+  return s('rect', { x: sh.x, y: sh.y, width: sh.w, height: sh.h, rx: 2, class: 'shadow' });
 }
 
 function drawPart(parent, p) {
