@@ -5,8 +5,11 @@ const STATUS_LABEL = { public: '公開中', private: '非公開', wip: '制作�
 // 「やまがたについて」の内容（works.json には入れない）
 const ABOUT = {
   title: 'やまがたについて',
-  lead: 'やまがた。ここは、作ったものを置いている部屋です。',
-  how: '設計と指示はやまがた、実装は AI（Claude Code）が行っています。',
+  lead: 'ハンドル名は「やまがた」。ここは、作ったものを置いている部屋です。',
+  how: [
+    '何を作るか、どう見せるか、何を公開するかといった設計と判断は、やまがたが行っています。実装は AI（Claude Code）が行っています。',
+    'ビルドも CDN も使わず、静的なファイルだけで動いています。3D 表示には Three.js（0.185.1）を同梱しています。',
+  ],
   links: [{ label: 'GitHub（やまがた）', url: 'https://github.com/Yamagata-inaka' }],
 };
 
@@ -86,18 +89,20 @@ function buildAbout() {
   head.appendChild(el('h2', 'panel-title', ABOUT.title));
   frag.appendChild(head);
   frag.appendChild(el('p', 'panel-lead', ABOUT.lead));
-  frag.appendChild(section('作り方', el('p', null, ABOUT.how)));
+  frag.appendChild(section('作り方', ...ABOUT.how.map((t) => el('p', null, t))));
   frag.appendChild(section('リンク', linkList(ABOUT.links)));
   return frag;
 }
 
 // onRequestClose: 閉じたいと言われたとき（×ボタン、Esc）に呼ぶ。閉じる処理そのものは呼び出し側が行う。
-export function createPanel({ onRequestClose }) {
+// barExtra: 上の帯の左に置く要素（2D/3D切替ボタン。パネルが開いている間は裏のページに触れないため）
+export function createPanel({ onRequestClose, barExtra }) {
   const dialog = el('dialog', 'panel');
   dialog.setAttribute('aria-labelledby', 'panel-heading');
   const bar = el('div', 'panel-bar');
   const closeBtn = el('button', 'panel-close', '閉じる');
   closeBtn.type = 'button';
+  if (barExtra) bar.appendChild(barExtra);
   bar.appendChild(closeBtn);
   const body = el('div', 'panel-body');
   dialog.append(bar, body);

@@ -8,7 +8,7 @@
 body:has(dialog.panel[open]) { overflow: hidden; }
 
 .panel-bar {
-  position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end;
+  position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center;
   padding: .5rem max(1rem, env(safe-area-inset-right)) .5rem max(1rem, env(safe-area-inset-left));
   background: var(--bg); border-bottom: 1px solid var(--line);
 }
@@ -25,6 +25,7 @@ body:has(dialog.panel[open]) { overflow: hidden; }
 .panel-section { margin-top: 1.5rem; }
 .panel-section h3 { margin: 0 0 .35rem; font-size: 1rem; color: var(--green); }
 .panel-section p { margin: 0; overflow-wrap: anywhere; }
+.panel-section p + p { margin-top: .5rem; }
 .panel-list { margin: 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
 .panel-list li { margin: .2rem 0; }
 .panel-images img { display: block; max-width: 100%; height: auto; margin: .5rem 0; }
@@ -36,3 +37,5 @@ body:has(dialog.panel[open]) { overflow: hidden; }
 .badge-public { color: var(--green); }
 .badge-private { color: #f0c987; }
 .badge-wip { color: #9ccfff; }
+/* パネルの帯の中の切替ボタンは、ページ全体の右上ではなく帯の左に並べる */
+.toggle-view.toggle-in-panel { position: static; }

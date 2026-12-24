@@ -14,7 +14,7 @@ const X = (x) => x - cx0;                            // 平面 x → 世界 X
 const Z = (y) => y - cz0;                            // 平面 y → 世界 Z（手前が +Z）
 
 // 固定の視点。南の上から、部屋の中央を見下ろす
-export const VIEW = { fov: 36, pitchDeg: 50, margin: 0.93 };
+const VIEW = { fov: 36, pitchDeg: 50, margin: 0.93 };
 
 const b = (x, y, w, h, z, ht, tone, extra) => ({ s: 'box', x, y, w, h, z, ht, tone, ...extra });
 const c = (cx, cy, r, z, ht, tone, extra) => ({ s: 'cyl', cx, cy, r, z, ht, tone, ...extra });
@@ -138,8 +138,8 @@ function screenTexture() {
   return t;
 }
 
-// ---- 部屋を組む（画面や DOM には触れない。計測用にも使う） ----
-export function buildRoom() {
+// ---- 部屋を組む（画面や DOM には触れない） ----
+function buildRoom() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#050805');
 
@@ -232,7 +232,7 @@ export function buildRoom() {
 }
 
 // ---- 固定の視点: 画面の縦横比に合わせて、部屋全体がちょうど収まる位置に置く ----
-export function fitCamera(camera, w, h, fitPoints, extraMargin = 0) {
+function fitCamera(camera, w, h, fitPoints) {
   const aspect = w / h;
   camera.aspect = aspect;
   camera.fov = VIEW.fov;
@@ -241,7 +241,7 @@ export function fitCamera(camera, w, h, fitPoints, extraMargin = 0) {
   const dir = new THREE.Vector3(0, -Math.sin(p), -Math.cos(p));   // 北向きに見下ろす
   const right = new THREE.Vector3(1, 0, 0);
   const up = new THREE.Vector3(0, Math.cos(p), -Math.sin(p));
-  const m = VIEW.margin - extraMargin;
+  const m = VIEW.margin;
   const T = new THREE.Vector3(0, 60, 0);
   const v = new THREE.Vector3();
 
@@ -322,15 +322,19 @@ export function mountRoom3d(root, works, { open }) {
   bar.append(heading, nav);
   root.append(stage, bar);
 
-  let renderer;
+  // 起動に失敗したら例外を投げる（呼び出し側が2D版に切り替える）
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+  let stopped = false, observer = null;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+    return start(renderer);
   } catch (e) {
-    const p = document.createElement('p');
-    p.textContent = '3D表示を開始できませんでした（WebGL が使えない環境です）。';
-    stage.appendChild(p);
-    return { heading };
+    stopped = true;            // 予約済みの描画や大きさの監視が、あとから動かないようにする
+    if (observer) observer.disconnect();
+    renderer.dispose();
+    throw e;
   }
+
+  function start(renderer) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   const canvas = renderer.domElement;
   canvas.setAttribute('role', 'img');
@@ -363,16 +367,12 @@ export function mountRoom3d(root, works, { open }) {
   });
 
   // ---- 表示が変わるときだけ描く ----
-  let frames = 0, queued = false;
+  let queued = false;
   function render() {
     queued = false;
+    if (stopped) return;
     placeTag();
     renderer.render(room.scene, camera);
-    frames++;
-    // 動作確認用の記録（描画命令・三角形・描いた回数・光っている物）
-    canvas.dataset.calls = String(renderer.info.render.calls);
-    canvas.dataset.triangles = String(renderer.info.render.triangles);
-    canvas.dataset.frames = String(frames);
   }
   function request() {
     if (queued) return;
@@ -388,7 +388,6 @@ export function mountRoom3d(root, works, { open }) {
     canvas.style.cursor = state.hover ? 'pointer' : '';
     if (id === shown) return;
     shown = id;
-    canvas.dataset.lit = id || '';   // 動作確認用の記録（光っている物）
     things.forEach((o) => {
       const on = o.def.id === id;
       o.litMat.emissiveIntensity = on ? 0.32 : 0;
@@ -452,8 +451,11 @@ export function mountRoom3d(root, works, { open }) {
     fitCamera(camera, w, h, room.fitPoints);
     request();
   }
-  new ResizeObserver(resize).observe(stage);
+  observer = new ResizeObserver(resize);
+  observer.observe(stage);
   resize();
+  render();   // 最初の1枚はここで描く。描けなければ例外になり、2D版に切り替わる
 
   return { heading };
+  }
 }

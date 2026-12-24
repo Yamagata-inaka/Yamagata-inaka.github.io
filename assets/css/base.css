@@ -32,3 +32,16 @@ main, .nojs {
 .muted { color: var(--muted); }
 
 a:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+
+/* 2D/3D切替ボタン（右上の隅。2D版ではページと一緒に流れる） */
+.toggle-view {
+  position: absolute; top: .5rem; right: max(.5rem, env(safe-area-inset-right)); z-index: 2;
+  min-height: 2.75rem; padding: 0 .9rem; font: inherit; font-size: .9rem; cursor: pointer;
+  color: var(--fg); background: rgba(18, 32, 26, .85); border: 1px solid var(--line); border-radius: 6px;
+  -webkit-tap-highlight-color: transparent;
+}
+.toggle-view:hover, .toggle-view:focus-visible { border-color: var(--green); background: #1a3025; }
+
+/* 404 */
+.notfound h1 { margin: 0 0 .5rem; font-size: 2rem; color: var(--green); }
+.notfound .back { display: inline-block; min-height: 2.75rem; line-height: 2.75rem; }

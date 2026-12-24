@@ -1,10 +1,49 @@
 // 入口。URL の # で、部屋（#/）・作品パネル（#/works/<id>）・自己紹介（#/about）を切り替える。
-// 段階3: 普段は2D版。?view=3d のときだけ3D版（Three.js は3D版のときだけ読む）。
-// 3D/2D の自動判定と切替ボタンは後の段階。
+// 3D版か2D版かは、次を全部満たすときだけ3D版（ブラウザ名では決めない）。
+//   細かく指せる入力（pointer: fine）/ 画面の幅が900px以上 / WebGL2 が使える / 3Dの起動中にエラーが出ない
+// ?view=2d / ?view=3d なら判定を無視して指定の版を出す（?view=3d でも3Dが動かなければ2D版）。
+// Three.js は3D版のときだけ読み込む。
 import { loadWorks } from './works.js';
 import { createPanel } from './panel.js';
 
 const root = document.getElementById('app');
+
+const MIN_WIDTH_3D = 900;
+
+function hasWebGL2() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return false;
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();   // 確認用に作った文脈はすぐ手放す
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// 判定。requested は ?view= の値（なければ null）
+function wants3d(requested) {
+  if (requested === '2d') return false;
+  if (requested !== '3d') {
+    if (!matchMedia('(pointer: fine)').matches) return false;
+    if (!matchMedia('(min-width: ' + MIN_WIDTH_3D + 'px)').matches) return false;
+  }
+  return hasWebGL2();
+}
+
+// 「2D/3D切替」ボタン。押すと ?view= を付けて開き直す（#/works/... は引き継ぐ。切り替えの記憶はしない）
+function createToggle(nextView, className) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = className;
+  b.textContent = '2D/3D切替';
+  b.setAttribute('aria-label', '2D/3D切替（' + nextView.toUpperCase() + '版で開き直す）');
+  b.addEventListener('click', () => {
+    location.href = location.pathname + '?view=' + nextView + location.hash;
+  });
+  return b;
+}
 
 async function main() {
   let works;
@@ -23,12 +62,37 @@ async function main() {
   let lastTrigger = null;      // 開いたきっかけの要素（閉じたらフォーカスを戻す）
   let firstRoute = true;
 
-  const panel = createPanel({ onRequestClose: closePanel });
-  const is3d = new URLSearchParams(location.search).get('view') === '3d';
+  const requested = new URLSearchParams(location.search).get('view');
   const ctx = { open(hash, trigger) { lastTrigger = trigger; location.hash = hash; } };
-  const flat = is3d
-    ? (await import('./room3d/room3d.js')).mountRoom3d(root, works, ctx)
-    : (await import('./flat2d/flat.js')).mountFlat(root, works, ctx);
+
+  let flat = null;
+  let mode = '2d';
+  if (wants3d(requested)) {
+    try {
+      flat = (await import('./room3d/room3d.js')).mountRoom3d(root, works, ctx);
+      mode = '3d';
+    } catch (e) {
+      // 3Dが起動できなかった。途中まで作った画面を捨てて2D版にする
+      root.className = '';
+      root.replaceChildren();
+    }
+  }
+  if (!flat) flat = (await import('./flat2d/flat.js')).mountFlat(root, works, ctx);
+  if (requested === '3d' && mode === '2d') {
+    const note = document.createElement('p');
+    note.className = 'muted';
+    note.setAttribute('role', 'status');
+    note.textContent = 'この環境では3D版を表示できないため、2D版を表示しています。';
+    flat.heading.after(note);
+  }
+
+  // 3D版を指定したのに2D版になったときは、押すと2D版を指定する（同じ失敗を繰り返さない）
+  const nextView = mode === '3d' || requested === '3d' ? '2d' : '3d';
+  const panel = createPanel({
+    onRequestClose: closePanel,
+    barExtra: createToggle(nextView, 'toggle-view toggle-in-panel'),
+  });
+  document.body.appendChild(createToggle(nextView, 'toggle-view'));
 
   function parse() {
     const h = location.hash.replace(/^#/, '');
