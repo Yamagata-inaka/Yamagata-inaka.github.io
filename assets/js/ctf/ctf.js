@@ -6,6 +6,7 @@ import { ANSWER_FORMAT, b64uDecode, b64uEncode, decryptStage, deriveKeyBytes, no
 const STORE_KEY = 'ymgt-ctf/v1';
 const BASE = '/ctf/';
 const PARTIAL_NOTICE = '進行の一部を読み直せませんでした。合言葉を入れ直してください';
+const SCOPE = 'scope';   // 段の下の画面（望遠鏡の星の図）。URL は #/ctf/<段>/scope
 const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
 const isStr = (v, max = 2000) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -114,7 +115,8 @@ export async function mountCtf({ room, ctx }) {
     },
     attachToWork(a) {
       // id と note は任意。付けると、その物（作品につながった物）を、パネルを開くまで光らせて案内を出す
-      if (isStr(a.work, 60) && isStr(a.text, 300) && isStr(a.label, 60) && isInt(a.stage)) workExtras.push({ work: a.work, text: a.text, label: a.label, stage: a.stage });
+      // sub は、段の下の画面（今は 'scope' だけ）。付けると、ボタンはその画面（#/ctf/<段>/scope）を開く
+      if (isStr(a.work, 60) && isStr(a.text, 300) && isStr(a.label, 60) && isInt(a.stage)) workExtras.push({ work: a.work, text: a.text, label: a.label, stage: a.stage, sub: a.sub === SCOPE ? SCOPE : null });
     },
     surfaceText(a) {
       if (isStr(a.id, 40) && strList(a.lines, 12, 120)) room.surfaceText(a.id, { lines: a.lines });
@@ -127,12 +129,14 @@ export async function mountCtf({ room, ctx }) {
     });
   }
   // いちばん新しく開いた段の入口（その段で押せる物にした物、または作品につなげた物）に、まだパネルを開いていなければ、光らせて名札を出し、一覧の横に案内を出す。
-  // 案内の文は仕掛けの note（1段目は note なしなので下の文）。それより後ろの段が開いている（保存した進行から戻した）ときは、その段の入口だけを見る
+  // 案内の文は仕掛けの note（1段目は note なしなので下の文）。それより後ろの段が開いている（保存した進行から戻した）ときは、その段の入口だけを見る。
+  // 入口が複数あるときは、書いてある順に、まだ開いていないものを1つだけ光らせる（sub 付きの入口は、その下の画面を開くまで）
   const FIRST_NOTE = 'ホワイトボードに書き置きがあります';
+  const seenKey = (n, h) => (h.args.sub === SCOPE ? n + '/' + SCOPE : n);
   function updateGuide() {
     const n = Math.max(...contents.keys());
-    const h = contents.get(n).hooks.find((x) => x && (x.name === 'enableObject' || x.name === 'attachToWork') && x.args && isStr(x.args.id, 40));
-    const need = !!h && !noticed.has(n);
+    const h = contents.get(n).hooks.find((x) => x && (x.name === 'enableObject' || x.name === 'attachToWork') && x.args && isStr(x.args.id, 40) && !noticed.has(seenKey(n, x)));
+    const need = !!h;
     room.pin(need ? h.args.id : null);
     room.setNote(need ? (isStr(h.args.note, 60) ? h.args.note : FIRST_NOTE) : null);
   }
@@ -284,21 +288,62 @@ export async function mountCtf({ room, ctx }) {
         setTimeout(() => URL.revokeObjectURL(link.href), 10000);
       }));
     },
+    // 星の図。rows は 1行8文字の '0'/'1'。1 は塗りつぶした大きい星、0 は小さい白抜きの丸（色だけに頼らない）。SVG なので拡大しても崩れない
     starView(a) {
-      if (!strList(a.rows, 40, 60)) return null;
-      const rows = a.rows, cols = Math.max(...rows.map((r) => r.length)), U = 20, NS = 'http://www.w3.org/2000/svg';
+      if (!Array.isArray(a.rows) || a.rows.length < 1 || a.rows.length > 40 || !a.rows.every((r) => /^[01]{8}$/.test(r))) return null;
+      const rows = a.rows, W = 8, U = 24, LX = 34, TY = 26, NS = 'http://www.w3.org/2000/svg';
+      const width = LX + W * U + 6, height = TY + rows.length * U + 6;
       const svg = document.createElementNS(NS, 'svg');
-      svg.setAttribute('viewBox', '0 0 ' + cols * U + ' ' + rows.length * U);
+      svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
       svg.setAttribute('class', 'ctf-stars');
       svg.setAttribute('role', 'img');
-      svg.setAttribute('aria-label', isStr(a.label, 60) ? a.label : '星の並び');
-      const add = (tag, attrs) => { const e = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); svg.appendChild(e); };
-      add('rect', { width: cols * U, height: rows.length * U, fill: '#050805' });
-      rows.forEach((row, y) => [...row.padEnd(cols, '.')].forEach((ch, x) => {
-        if (ch === '*') add('circle', { cx: x * U + U / 2, cy: y * U + U / 2, r: 5, fill: '#e8efd0' });
-        else add('circle', { cx: x * U + U / 2, cy: y * U + U / 2, r: 1, fill: '#24402e' });
-      }));
-      return section(isStr(a.label, 60) ? a.label : '', svg);
+      svg.setAttribute('aria-label', '星の図。' + rows.length + '行、1行8列。同じ内容を、下の「文字で見る」で文字として読めます');
+      const add = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); if (text !== undefined) e.textContent = text; svg.appendChild(e); };
+      add('rect', { width, height, fill: '#050805' });
+      [128, 64, 32, 16, 8, 4, 2, 1].forEach((w, x) => add('text', { x: LX + x * U + U / 2, y: 17, 'text-anchor': 'middle', 'class': 'ctf-star-label' }, String(w)));
+      const star = (cx, cy) => Array.from({ length: 10 }, (_, k) => {
+        const ang = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 4.2 : 10;
+        return (cx + r * Math.cos(ang)).toFixed(2) + ',' + (cy + r * Math.sin(ang)).toFixed(2);
+      }).join(' ');
+      rows.forEach((row, y) => {
+        const cy = TY + y * U + U / 2;
+        if (y % 2) add('rect', { x: LX, y: TY + y * U, width: W * U, height: U, fill: '#0b130d' });
+        add('text', { x: LX - 6, y: cy + 3.5, 'text-anchor': 'end', 'class': 'ctf-star-label' }, String(y + 1).padStart(2, '0'));
+        [...row].forEach((ch, x) => {
+          const cx = LX + x * U + U / 2;
+          if (ch === '1') add('polygon', { points: star(cx, cy), fill: '#e8efd0' });
+          else add('circle', { cx, cy, r: 2.8, fill: 'none', stroke: '#e8efd0', 'stroke-width': 1.2 });
+        });
+      });
+      const text = rows.map((r, i) => String(i + 1).padStart(2, '0') + ': ' + r.replace(/1/g, '★').replace(/0/g, '・')).join('\n');
+      const pre = el('pre', 'ctf-mono', text);
+      pre.tabIndex = 0;
+      pre.id = 'ctf-star-text';
+      pre.setAttribute('aria-label', '星の図を文字にしたもの。★は1、・は0');
+      pre.hidden = true;
+      const copy = button('コピー', 'ctf-btn', async () => {
+        try { await navigator.clipboard.writeText(text); copy.textContent = 'コピーしました'; } catch (e) { copy.textContent = 'コピーできませんでした'; }
+        setTimeout(() => { copy.textContent = 'コピー'; }, 2000);
+      });
+      copy.hidden = true;
+      const toggle = button('文字で見る', 'ctf-btn', () => {
+        pre.hidden = !pre.hidden;
+        copy.hidden = pre.hidden;
+        toggle.textContent = pre.hidden ? '文字で見る' : '文字を閉じる';
+        toggle.setAttribute('aria-expanded', String(!pre.hidden));
+        if (!pre.hidden) reveal(pre);
+      });
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.setAttribute('aria-controls', 'ctf-star-text');
+      const legend = el('p', 'ctf-legend', '★＝1　・＝0　1行が1バイト、上の行から順に読む');
+      const row = el('div', 'ctf-row');
+      row.append(toggle, copy);
+      return section('', svg, legend, row, pre);
+    },
+    // 前の段のパネルへのボタン
+    stageLink(a) {
+      if (!isInt(a.stage) || !contents.has(a.stage) || !isStr(a.label, 60)) return null;
+      return section('', button(a.label, 'ctf-btn', (e) => ctx.open('#/ctf/' + a.stage, e.currentTarget)));
     },
   };
 
@@ -419,6 +464,31 @@ export async function mountCtf({ room, ctx }) {
     return root;
   }
 
+  // 段の下の画面（望遠鏡の星の図）。内容は、その段の scopeView から取る
+  const scopeArgs = (c) => {
+    const h = c && c.hooks.find((x) => x && x.name === 'scopeView');
+    const a = h && h.args && typeof h.args === 'object' ? h.args : null;
+    return a && isStr(a.title, 40) && isStr(a.body, 200) && BLOCKS.starView(a) ? a : null;
+  };
+  function renderScope(n) {
+    const a = scopeArgs(contents.get(n));
+    noticed.add(n + '/' + SCOPE);
+    updateGuide();
+    const root = el('div', 'ctf-stage');
+    const head = el('div', 'panel-head');
+    head.appendChild(el('h2', 'panel-title', a.title));
+    head.appendChild(el('span', 'badge badge-wip', n + '段目'));
+    root.appendChild(head);
+    root.appendChild(el('p', 'panel-lead', a.body));
+    root.appendChild(BLOCKS.starView(a));
+    const nav = el('p', 'ctf-nav');
+    const back = el('a', null, n + '段目へ戻る');
+    back.href = '#/ctf/' + n;
+    nav.appendChild(back);
+    root.appendChild(nav);
+    return root;
+  }
+
   function renderProgress() {
     const root = el('div', 'ctf-stage');
     const head = el('div', 'panel-head');
@@ -448,7 +518,8 @@ export async function mountCtf({ room, ctx }) {
 
   return {
     isUnlocked: (n) => contents.has(n),
-    render: (n) => (n ? renderStage(n) : renderProgress()),
+    hasSub: (n, sub) => sub === SCOPE && contents.has(n) && !!scopeArgs(contents.get(n)),
+    render: (n, sub) => (n && sub === SCOPE ? renderScope(n) : n ? renderStage(n) : renderProgress()),
     // 作品紹介の末尾に足す一文と、段へのボタン（なければ null）
     workExtras(work) {
       const items = workExtras.filter((x) => x.work === work.id);
@@ -456,7 +527,7 @@ export async function mountCtf({ room, ctx }) {
       const box = el('div');
       items.forEach((x) => {
         const sec = section('', el('p', null, x.text));
-        sec.appendChild(button(x.label, 'ctf-btn', (e) => ctx.open('#/ctf/' + x.stage, e.currentTarget)));
+        sec.appendChild(button(x.label, 'ctf-btn', (e) => ctx.open('#/ctf/' + x.stage + (x.sub ? '/' + x.sub : ''), e.currentTarget)));
         box.appendChild(sec);
       });
       return box;

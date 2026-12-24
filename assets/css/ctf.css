@@ -34,7 +34,9 @@
 }
 .ctf-broken { margin: 0; padding: 2.5rem 1rem; border: 2px dashed var(--line); border-radius: 6px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 .ctf-image { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
-.ctf-stars { display: block; width: 100%; max-width: 24rem; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.ctf-stars { display: block; width: 100%; max-width: 22rem; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.ctf-star-label { font: 10px ui-monospace, monospace; fill: #a9bfb0; }
+.ctf-legend { margin: .5rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
 
 .ctf-nav { margin: 1.5rem 0 0; }
 /* 画面下の「部屋の物」の横の案内 */

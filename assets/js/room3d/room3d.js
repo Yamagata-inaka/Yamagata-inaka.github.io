@@ -518,7 +518,8 @@ export function mountRoom3d(root, works, { open }) {
     // 飾りの物を、押せる物にする。名札・段・一覧の名前を決める。作品・自己紹介の物は変えない
     enableObject(id, { thing, title, stage }) {
       const o = room.objects[id];
-      if (!o || o.interactive) return false;
+      if (!o || (o.interactive && !o.ctf)) return false;
+      if (o.ctf) unregisterThing(o);   // 前の段で押せる物にしたものは、いったん外して付け直す（行き先を最新の段にする）
       o.interactive = true;
       o.ctf = true;
       o.target = '/ctf/' + stage;

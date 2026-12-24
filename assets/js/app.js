@@ -117,8 +117,8 @@ async function main() {
     const h = location.hash.replace(/^#/, '');
     if (h === '' || h === '/') return { type: 'room' };
     if (h === '/about') return { type: 'about' };
-    const mc = h.match(/^\/ctf(?:\/([1-9][0-9]?))?$/);
-    if (mc) return { type: 'ctf', n: mc[1] ? Number(mc[1]) : null };
+    const mc = h.match(/^\/ctf(?:\/([1-9][0-9]?)(?:\/(scope))?)?$/);
+    if (mc) return { type: 'ctf', n: mc[1] ? Number(mc[1]) : null, sub: mc[2] || null };
     const m = h.match(/^\/works\/([^/]+)$/);
     if (m) {
       let id;
@@ -142,14 +142,14 @@ async function main() {
       fromRoom = false;
     } else {
       if (current === 'room' && !firstRoute) fromRoom = true;
-      if (r.type === 'ctf' && ctf && r.n && !ctf.isUnlocked(r.n)) {
+      if (r.type === 'ctf' && ctf && r.n && (!ctf.isUnlocked(r.n) || (r.sub && !ctf.hasSub(r.n, r.sub)))) {
         // 解いていない段の URL は、進み具合の画面に戻す（履歴は増やさない）
         history.replaceState(null, '', location.pathname + location.search + '#/ctf');
         r = { type: 'ctf', n: null };
       }
       if (r.type === 'work') panel.showWork(r.work, lastTrigger);
       else if (r.type === 'ctf') {
-        if (ctf) panel.showNode(ctf.render(r.n), lastTrigger);
+        if (ctf) panel.showNode(ctf.render(r.n, r.sub), lastTrigger);
         else {
           // 3Dが動く環境（細かく指せる入力・幅900px以上・WebGL2）でだけ、3D版で開くボタンを出す
           let go = null;
