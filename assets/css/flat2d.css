@@ -3,28 +3,12 @@
 
 .plan, .workrow, .panel-close { -webkit-tap-highlight-color: transparent; }
 .plan { display: block; width: 100%; height: auto; margin: 1rem 0 0; background: var(--bg-deep); border: 1px solid var(--line); border-radius: 6px; touch-action: manipulation; }
-.plan .floor { fill: #0d140f; stroke: var(--line); stroke-width: 2; }
-.plan .window { fill: #2a5a44; }
-.plan .furn { fill: #1a271e; stroke: #3b5a45; stroke-width: 1; }
-.plan .furn-light { fill: #24352a; }
-.plan .book { fill: #3f7a57; }
-.plan .book.b2 { fill: #8a7a3a; }
-.plan .screen { fill: #0a2a18; stroke: var(--green); stroke-width: 1.5; }
-.plan .stand { fill: #3b5a45; }
-.plan .tube, .plan .leg { stroke: #9bd0b0; stroke-width: 3; stroke-linecap: round; }
-.plan .leg { stroke-width: 1.5; }
-.plan .lens { fill: var(--green); }
-.plan .cork { fill: #7a5a34; stroke: #4a3520; stroke-width: 1; }
-.plan .map { fill: #cfd8c4; }
-.plan .map-line { fill: none; stroke: #3b6a4a; stroke-width: 1.2; }
-.plan .pin { fill: #e0584a; }
-.plan .ship { fill: #6e8f7b; }
-.plan .rack { fill: #101612; stroke: #3b5a45; stroke-width: 1; }
-.plan .rack-unit { fill: #1b251e; }
-.plan .led { fill: var(--green); }
-.plan .door { fill: #2a2118; stroke: #6a5638; stroke-width: 1; }
-.plan .lock { fill: #c9a24a; }
-.plan .board { fill: #e8efe9; }
+.plan .p { stroke: rgba(150, 230, 180, .2); stroke-width: .8; }
+.plan .obj.work .p, .plan .obj.about .p { stroke: rgba(93, 255, 154, .55); }
+.plan .shadow { fill: #000; opacity: .38; }
+.plan .cable { stroke: #2f4a3a; stroke-width: 2; stroke-linejoin: round; }
+.plan .cone { pointer-events: none; }
+.plan .vig, .plan .halo, .plan .halo2, .plan .props, .plan .shadows { pointer-events: none; }
 
 .plan .hit { fill: transparent; }
 .plan .obj.work, .plan .obj.about { cursor: pointer; outline: none; }
@@ -50,7 +34,9 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .plan .glow { animation: glow 3s ease-in-out infinite alternate; }
+  .plan .halo { animation: halo 3s ease-in-out infinite alternate; }
   .plan .led { animation: blink 1.6s steps(2, jump-none) infinite; }
   @keyframes glow { from { fill: #0a2a18; } to { fill: #0f3d24; } }
+  @keyframes halo { from { opacity: .75; } to { opacity: 1; } }
   @keyframes blink { 50% { opacity: .35; } }
 }
