@@ -62,10 +62,13 @@ const store = {
   },
 };
 
+// 古いファイルが残らないようにする: manifest は毎回サーバーに確かめ（no-cache）、段のファイルは manifest の rev を ?r= に付けて読む
+let rev = '';
 const fileCache = new Map();
 function getJson(file) {
   if (!fileCache.has(file)) {
-    const p = fetch(BASE + file).then((r) => {
+    const isManifest = file === 'manifest.json';
+    const p = fetch(BASE + file + (isManifest || !rev ? '' : '?r=' + rev), isManifest ? { cache: 'no-cache' } : undefined).then((r) => {
       if (!r.ok) throw new Error(file + ': ' + r.status);
       return r.json();
     });
@@ -87,6 +90,7 @@ export async function mountCtf({ room, ctx }) {
   const manifest = await getJson('manifest.json');
   if (!manifest || manifest.v !== 1 || !Array.isArray(manifest.stages) || !Array.isArray(manifest.pending)
     || !manifest.stages.every((s) => isInt(s.n) && /^stage\d+\.(json|enc)$/.test(s.file))) throw new Error('manifest');
+  if (Number.isInteger(manifest.rev) && manifest.rev > 0) rev = String(manifest.rev);
   const entryOf = (n) => manifest.stages.find((s) => s.n === n);
   const totalStages = manifest.stages.length + manifest.pending.length;
 
@@ -98,7 +102,7 @@ export async function mountCtf({ room, ctx }) {
   let notice = null;
   const hintCount = new Map();               // 段ごとに、開いたヒントの数（ページを開いている間だけ）
   let workExtras = [];                        // attachToWork で足した、作品紹介の末尾
-  let noticed = false;                        // 1段目のパネルを開いたか（ページを開いている間だけ覚える。保存しない）
+  const noticed = new Set();                  // パネルを開いた段（ページを開いている間だけ覚える。保存しない）
 
   // ---- 仕掛け（部屋に作用するもの） ----
   const ROOM_HOOKS = {
@@ -111,9 +115,6 @@ export async function mountCtf({ room, ctx }) {
     surfaceText(a) {
       if (isStr(a.id, 40) && strList(a.lines, 12, 120)) room.surfaceText(a.id, { lines: a.lines });
     },
-    consoleLog(a) {
-      if (isStr(a.text, 300)) console.log(a.text);
-    },
   };
   function runRoomHooks(content) {
     content.hooks.forEach((h) => {
@@ -121,13 +122,15 @@ export async function mountCtf({ room, ctx }) {
       if (f && h.args && typeof h.args === 'object') f(h.args);   // 知らない名前は無視する
     });
   }
-  // 入口（1段目で押せる物にした物）に、まだ気づかれていなければ、光らせて名札を出し、一覧の横に案内を出す。
-  // 開く前に1段目を解いた状態（保存した進行がある）なら出さない
-  const first = stage1.hooks.find((h) => h && h.name === 'enableObject' && h.args && isStr(h.args.id, 40));
+  // いちばん新しく開いた段の入口（その段で押せる物にした物）に、まだパネルを開いていなければ、光らせて名札を出し、一覧の横に案内を出す。
+  // 案内の文は仕掛けの note（1段目は note なしなので下の文）。それより後ろの段が開いている（保存した進行から戻した）ときは、その段の入口だけを見る
+  const FIRST_NOTE = 'ホワイトボードに書き置きがあります';
   function updateGuide() {
-    const need = !!first && !noticed && contents.size === 1;
-    room.pin(need ? first.args.id : null);
-    room.setNote(need ? 'ホワイトボードに書き置きがあります' : null);
+    const n = Math.max(...contents.keys());
+    const h = contents.get(n).hooks.find((x) => x && x.name === 'enableObject' && x.args && isStr(x.args.id, 40));
+    const need = !!h && !noticed.has(n);
+    room.pin(need ? h.args.id : null);
+    room.setNote(need ? (isStr(h.args.note, 60) ? h.args.note : FIRST_NOTE) : null);
   }
   function applyRoom() {
     room.reset();
@@ -182,7 +185,9 @@ export async function mountCtf({ room, ctx }) {
       runRoomHooks(next);
     }
     notice = null;
-    return { status: 'ok', stage: entry.n };
+    updateGuide();
+    const ar = next.arrival;
+    return { status: 'ok', stage: entry.n, arrival: ar && isStr(ar.text, 200) && isStr(ar.label, 40) ? ar : null };
   }
 
   function doReset() {
@@ -190,7 +195,7 @@ export async function mountCtf({ room, ctx }) {
     keys = [];
     notice = null;
     hintCount.clear();
-    noticed = false;
+    noticed.clear();
     [...contents.keys()].filter((n) => n !== 1).forEach((n) => contents.delete(n));
     applyRoom();
   }
@@ -230,6 +235,18 @@ export async function mountCtf({ room, ctx }) {
         setTimeout(() => { copy.textContent = 'コピー'; }, 2000);
       });
       return section(isStr(a.label, 60) ? a.label : '', pre, copy);
+    },
+    // パネルを開くたびにコンソールへ一文を出し、「もう一度出す」ボタンも置く（開発者ツールを後から開いた人向け）
+    consoleLog(a) {
+      if (!isStr(a.text, 300)) return null;
+      console.log(a.text);
+      if (!isStr(a.label, 60)) return null;
+      const again = button(a.label, 'ctf-btn', () => {
+        console.log(a.text);
+        again.textContent = '出しました';
+        setTimeout(() => { again.textContent = a.label; }, 2000);
+      });
+      return section('', again);
     },
     image(a, c) {
       const asset = isStr(a.asset, 40) ? assetOf(c, a.asset) : null;
@@ -307,6 +324,7 @@ export async function mountCtf({ room, ctx }) {
       go.type = 'submit';
       const msg = el('p', 'ctf-msg');
       msg.setAttribute('role', 'status');
+      const arrive = el('div', 'ctf-row');
       form.append(label, input, go);
       let busy = false;
       form.addEventListener('submit', async (e) => {
@@ -318,12 +336,19 @@ export async function mountCtf({ room, ctx }) {
         let r;
         try { r = await trySolve(n, answer); } catch (err) { r = { status: 'error' }; }
         busy = false; go.disabled = false;
-        if (r.status === 'ok') ctx.replace('#/ctf/' + r.stage);
+        if (r.status === 'ok' && r.arrival) {
+          // 次の段の入口を知らせ、ボタンで次の段のパネルへ進む
+          msg.textContent = r.arrival.text;
+          const to = button(r.arrival.label, 'ctf-btn ctf-go', () => ctx.replace('#/ctf/' + r.stage));
+          if (arrive.firstChild) arrive.replaceChildren();
+          arrive.appendChild(to);
+          to.focus();
+        } else if (r.status === 'ok') ctx.replace('#/ctf/' + r.stage);
         else if (r.status === 'wrong') msg.textContent = '違うようです';
         else if (r.status === 'pending') msg.textContent = 'この先はまだ準備中です';
         else msg.textContent = '確かめられませんでした。通信を確認してもう一度試してください';
       });
-      box.append(form, msg);
+      box.append(form, msg, arrive);
       if (contents.has(n + 1)) {
         const done = el('p', 'ctf-done', 'この段は解けています。');
         const a = el('a', null, (n + 1) + '段目へ');
@@ -344,7 +369,7 @@ export async function mountCtf({ room, ctx }) {
 
   function renderStage(n) {
     const c = contents.get(n);
-    if (n === 1 && !noticed) { noticed = true; updateGuide(); }
+    if (!noticed.has(n)) { noticed.add(n); updateGuide(); }
     const root = el('div', 'ctf-stage');
     const head = el('div', 'panel-head');
     head.appendChild(el('h2', 'panel-title', c.title));
