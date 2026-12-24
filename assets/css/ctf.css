@@ -19,6 +19,8 @@
   color: var(--fg); background: var(--bg-deep); border: 1px solid var(--line); border-radius: 6px;
 }
 .ctf-form input:focus-visible { border-color: var(--green); }
+.ctf-answer > .ctf-btn { margin-top: .75rem; }
+.ctf-form, .ctf-result, .ctf-hints li { scroll-margin: .75rem; }
 .ctf-msg { min-height: 1.7em; margin: .5rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
 .ctf-done { margin: .5rem 0 0; }
 .ctf-notice { margin: 1rem 0 0; padding: .5rem .75rem; border: 1px solid #f0c987; border-radius: 6px; color: #f0c987; }

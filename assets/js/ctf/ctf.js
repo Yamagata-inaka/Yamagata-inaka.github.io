@@ -24,6 +24,9 @@ function button(label, className, onClick) {
   b.addEventListener('click', onClick);
   return b;
 }
+// 動きを減らす設定のときは、滑らかなスクロールをしない
+const scrollMode = () => (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+const reveal = (node) => node.scrollIntoView({ block: 'nearest', behavior: scrollMode() });
 function section(title, ...body) {
   const s = el('section', 'panel-section');
   if (title) s.appendChild(el('h3', null, title));
@@ -302,11 +305,19 @@ export async function mountCtf({ room, ctx }) {
   // ヒントを1つずつ開く部分と、答え欄
   function answerArea(n, c, args) {
     const box = el('div', 'ctf-answer');
+    let hintNodes = [], focusInput = null;
     const hints = strList(args.hints, 6, 400) ? args.hints : [];
     if (hints.length) {
       const list = el('ol', 'panel-list ctf-hints');
-      const more = button('', 'ctf-btn', () => { hintCount.set(n, (hintCount.get(n) || 0) + 1); drawHints(); });
+      const more = button('', 'ctf-btn', () => {
+        hintCount.set(n, (hintCount.get(n) || 0) + 1);
+        drawHints();
+        const k = hintCount.get(n);
+        if (k >= hints.length && focusInput) focusInput(); else more.focus();   // 最後のヒントを開いたら、消えるボタンの代わりに入力欄へ
+        reveal(list.lastElementChild);
+      });
       const sec = section('ヒント', list);
+      list.setAttribute('aria-live', 'polite');   // 開いたヒントを読み上げる
       const drawHints = () => {
         const k = hintCount.get(n) || 0;
         sec.hidden = k === 0;   // 1つも開いていないうちは見出しも出さない
@@ -315,7 +326,7 @@ export async function mountCtf({ room, ctx }) {
         more.hidden = k >= hints.length;
       };
       drawHints();
-      box.append(sec, more);
+      hintNodes = [sec, more];   // 入力欄より下に置く（ヒントが増えても入力欄の位置が動かない）
     }
     if (c.next) {
       const form = el('form', 'ctf-form');
@@ -334,13 +345,16 @@ export async function mountCtf({ room, ctx }) {
       const msg = el('p', 'ctf-msg');
       msg.setAttribute('role', 'status');
       const arrive = el('div', 'ctf-row');
+      const result = el('div', 'ctf-result');   // 結果の表示と次へのボタン。答えのあと必ず画面内に入れる
+      result.append(msg, arrive);
+      focusInput = () => { input.focus(); reveal(form); };
       form.append(label, input, go);
       let busy = false;
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (busy) return;
         const answer = normalizeAnswer(input.value);
-        if (!ANSWER_FORMAT.test(answer)) { msg.textContent = '合言葉は YMGT{…} の形です'; return; }   // 形違いは計算しない
+        if (!ANSWER_FORMAT.test(answer)) { msg.textContent = '合言葉は YMGT{…} の形です'; reveal(result); return; }   // 形違いは計算しない
         busy = true; go.disabled = true; msg.textContent = '確かめています';
         let r;
         try { r = await trySolve(n, answer); } catch (err) { r = { status: 'error' }; }
@@ -351,13 +365,15 @@ export async function mountCtf({ room, ctx }) {
           const to = button(r.arrival.label, 'ctf-btn ctf-go', () => ctx.replace('#/ctf/' + r.stage));
           if (arrive.firstChild) arrive.replaceChildren();
           arrive.appendChild(to);
-          to.focus();
+          to.focus({ preventScroll: true });
+          reveal(result);
         } else if (r.status === 'ok') ctx.replace('#/ctf/' + r.stage);
         else if (r.status === 'wrong') msg.textContent = '違うようです';
         else if (r.status === 'pending') msg.textContent = 'この先はまだ準備中です';
         else msg.textContent = '確かめられませんでした。通信を確認してもう一度試してください';
+        if (r.status !== 'ok') reveal(result);
       });
-      box.append(form, msg, arrive);
+      box.append(form, result);
       if (contents.has(n + 1)) {
         const done = el('p', 'ctf-done', 'この段は解けています。');
         const a = el('a', null, (n + 1) + '段目へ');
@@ -366,6 +382,7 @@ export async function mountCtf({ room, ctx }) {
         box.appendChild(done);
       }
     }
+    box.append(...hintNodes);
     return box;
   }
 
