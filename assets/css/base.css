@@ -1,0 +1,29 @@
+/* 共通の土台。スマホ幅でも崩れないよう、余白と文字サイズは相対指定にする */
+:root {
+  color-scheme: dark;
+  --bg: #14161a;
+  --fg: #e8e6e1;
+  --muted: #9a9890;
+  --link: #8fc1ff;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  line-height: 1.7;
+}
+
+a { color: var(--link); }
+
+main, .nojs {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem;
+}
+
+.muted { color: var(--muted); }
