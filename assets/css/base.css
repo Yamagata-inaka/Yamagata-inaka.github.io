@@ -1,10 +1,13 @@
 /* 共通の土台。スマホ幅でも崩れないよう、余白と文字サイズは相対指定にする */
 :root {
   color-scheme: dark;
-  --bg: #14161a;
-  --fg: #e8e6e1;
-  --muted: #9a9890;
-  --link: #8fc1ff;
+  --bg: #0a0f0c;
+  --bg-deep: #070b08;
+  --fg: #d7f2e0;
+  --muted: #92b09c;
+  --link: #8fe8b4;
+  --green: #5dff9a;
+  --line: #24402e;
 }
 
 * { box-sizing: border-box; }
@@ -27,3 +30,5 @@ main, .nojs {
 }
 
 .muted { color: var(--muted); }
+
+a:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }

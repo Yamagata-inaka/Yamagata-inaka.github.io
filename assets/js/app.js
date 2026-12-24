@@ -1,25 +1,79 @@
-// 入口。段階1では、土台が動いていること（JS と works.json の読み込み）だけを示す。
+// 入口。URL の # で、部屋（#/）・作品パネル（#/works/<id>）・自己紹介（#/about）を切り替える。
+// 段階2: 2D版だけを出す。3D/2D の自動判定と切替は後の段階。
 import { loadWorks } from './works.js';
+import { createPanel } from './panel.js';
+import { mountFlat } from './flat2d/flat.js';
 
 const root = document.getElementById('app');
 
-function addLine(text, className) {
-  const p = document.createElement('p');
-  p.textContent = text;
-  if (className) p.className = className;
-  root.appendChild(p);
-}
-
 async function main() {
-  const h1 = document.createElement('h1');
-  h1.textContent = 'やまがたの部屋';
-  root.appendChild(h1);
+  let works;
   try {
-    const works = await loadWorks();
-    addLine('準備中です。作品データ ' + works.length + ' 件を読み込みました。', 'muted');
+    works = await loadWorks();
   } catch (e) {
-    addLine('作品データを読み込めませんでした。', 'muted');
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = '作品データを読み込めませんでした。';
+    root.appendChild(p);
+    return;
   }
+
+  let current = 'room';        // いま出しているもの: room / panel
+  let fromRoom = false;        // 部屋から開いたか（閉じるときに「戻る」で戻れるか）
+  let lastTrigger = null;      // 開いたきっかけの要素（閉じたらフォーカスを戻す）
+  let firstRoute = true;
+
+  const panel = createPanel({ onRequestClose: closePanel });
+  const flat = mountFlat(root, works, {
+    open(hash, trigger) { lastTrigger = trigger; location.hash = hash; },
+  });
+
+  function parse() {
+    const h = location.hash.replace(/^#/, '');
+    if (h === '' || h === '/') return { type: 'room' };
+    if (h === '/about') return { type: 'about' };
+    const m = h.match(/^\/works\/([^/]+)$/);
+    if (m) {
+      let id;
+      try { id = decodeURIComponent(m[1]); } catch (e) { return { type: 'unknown' }; }
+      const work = works.find((w) => w.id === id);
+      if (work) return { type: 'work', work };
+    }
+    return { type: 'unknown' };
+  }
+
+  function route() {
+    let r = parse();
+    if (r.type === 'unknown') {
+      // 知らない行き先は部屋に戻す（履歴は増やさない）
+      history.replaceState(null, '', location.pathname + location.search + '#/');
+      r = { type: 'room' };
+    }
+    if (r.type === 'room') {
+      panel.hide(lastTrigger || flat.heading);
+      current = 'room';
+      fromRoom = false;
+    } else {
+      if (current === 'room' && !firstRoute) fromRoom = true;
+      if (r.type === 'work') panel.showWork(r.work, lastTrigger);
+      else panel.showAbout(lastTrigger);
+      current = 'panel';
+    }
+    firstRoute = false;
+  }
+
+  function closePanel() {
+    if (fromRoom) {
+      history.back();          // 「戻る」と同じ。hashchange で閉じる
+    } else {
+      // 直接開いた場合は、履歴を足さずに部屋へ
+      history.replaceState(null, '', location.pathname + location.search + '#/');
+      route();
+    }
+  }
+
+  window.addEventListener('hashchange', route);
+  route();
 }
 
 main();

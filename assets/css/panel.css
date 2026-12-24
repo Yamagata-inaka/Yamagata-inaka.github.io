@@ -1,0 +1,38 @@
+/* 紹介パネル（全画面のダイアログ） */
+.panel {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--fg);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.panel::backdrop { background: #000; }
+body:has(dialog.panel[open]) { overflow: hidden; }
+
+.panel-bar {
+  position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end;
+  padding: .5rem max(1rem, env(safe-area-inset-right)) .5rem max(1rem, env(safe-area-inset-left));
+  background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.panel-close {
+  min-width: 5rem; min-height: 2.75rem; padding: 0 1rem; font: inherit; cursor: pointer;
+  color: var(--fg); background: #12201a; border: 1px solid var(--green); border-radius: 6px;
+}
+.panel-close:hover { background: #1a3025; }
+.panel-body { max-width: 40rem; margin: 0 auto; padding: 1.25rem max(1.25rem, env(safe-area-inset-right)) 3rem max(1.25rem, env(safe-area-inset-left)); }
+
+.panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.panel-title { margin: 0; font-size: 1.5rem; color: var(--green); overflow-wrap: anywhere; }
+.panel-lead { margin: .75rem 0 0; }
+.panel-section { margin-top: 1.5rem; }
+.panel-section h3 { margin: 0 0 .35rem; font-size: 1rem; color: var(--green); }
+.panel-section p { margin: 0; overflow-wrap: anywhere; }
+.panel-list { margin: 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+.panel-list li { margin: .2rem 0; }
+.panel-images img { display: block; max-width: 100%; height: auto; margin: .5rem 0; }
+
+.badge {
+  display: inline-block; padding: .05rem .6rem; font-size: .8rem; line-height: 1.6; white-space: nowrap;
+  border: 1px solid currentColor; border-radius: 999px;
+}
+.badge-public { color: var(--green); }
+.badge-private { color: #f0c987; }
+.badge-wip { color: #9ccfff; }

@@ -1,0 +1,56 @@
+/* 2D版（見取り図と作品一覧）。暗い部屋に、緑の端末の光 */
+.room-title { margin: 0 0 .25rem; font-size: 1.5rem; color: var(--green); }
+
+.plan, .workrow, .panel-close { -webkit-tap-highlight-color: transparent; }
+.plan { display: block; width: 100%; height: auto; margin: 1rem 0 0; background: var(--bg-deep); border: 1px solid var(--line); border-radius: 6px; touch-action: manipulation; }
+.plan .floor { fill: #0d140f; stroke: var(--line); stroke-width: 2; }
+.plan .window { fill: #2a5a44; }
+.plan .furn { fill: #1a271e; stroke: #3b5a45; stroke-width: 1; }
+.plan .furn-light { fill: #24352a; }
+.plan .book { fill: #3f7a57; }
+.plan .book.b2 { fill: #8a7a3a; }
+.plan .screen { fill: #0a2a18; stroke: var(--green); stroke-width: 1.5; }
+.plan .stand { fill: #3b5a45; }
+.plan .tube, .plan .leg { stroke: #9bd0b0; stroke-width: 3; stroke-linecap: round; }
+.plan .leg { stroke-width: 1.5; }
+.plan .lens { fill: var(--green); }
+.plan .cork { fill: #7a5a34; stroke: #4a3520; stroke-width: 1; }
+.plan .map { fill: #cfd8c4; }
+.plan .map-line { fill: none; stroke: #3b6a4a; stroke-width: 1.2; }
+.plan .pin { fill: #e0584a; }
+.plan .ship { fill: #6e8f7b; }
+.plan .rack { fill: #101612; stroke: #3b5a45; stroke-width: 1; }
+.plan .rack-unit { fill: #1b251e; }
+.plan .led { fill: var(--green); }
+.plan .door { fill: #2a2118; stroke: #6a5638; stroke-width: 1; }
+.plan .lock { fill: #c9a24a; }
+.plan .board { fill: #e8efe9; }
+
+.plan .hit { fill: transparent; }
+.plan .obj.work, .plan .obj.about { cursor: pointer; outline: none; }
+.plan .obj.work:hover .hit, .plan .obj.about:hover .hit,
+.plan .obj:focus .hit, .plan .obj.armed .hit { stroke: var(--green); stroke-width: 1.5; stroke-dasharray: 4 3; }
+
+.plan .tag { display: none; pointer-events: none; }
+.plan .tag rect { fill: #000; stroke: var(--green); stroke-width: 1; }
+.plan .tag text { fill: var(--fg); font-size: 12px; }
+.plan .obj:focus .tag, .plan .obj.armed .tag { display: inline; }
+
+.list-title { margin: 1.75rem 0 .5rem; font-size: 1.1rem; color: var(--green); }
+.worklist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.worklist li { border-bottom: 1px solid var(--line); }
+.workrow {
+  display: grid; grid-template-columns: 1fr auto; gap: .15rem .75rem; align-items: start;
+  min-height: 3.25rem; padding: .75rem .25rem; color: var(--fg); text-decoration: none;
+}
+.workrow:hover, .workrow:focus-visible { background: #12201a; }
+.workrow-title { font-weight: 700; color: var(--green); overflow-wrap: anywhere; }
+.workrow-line { grid-column: 1; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.workrow .badge { grid-column: 2; grid-row: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .plan .glow { animation: glow 3s ease-in-out infinite alternate; }
+  .plan .led { animation: blink 1.6s steps(2, jump-none) infinite; }
+  @keyframes glow { from { fill: #0a2a18; } to { fill: #0f3d24; } }
+  @keyframes blink { 50% { opacity: .35; } }
+}
