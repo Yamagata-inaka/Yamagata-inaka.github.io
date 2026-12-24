@@ -1,6 +1,6 @@
 // 2D版: 部屋を真上から見た見取り図（SVG）と、その下の作品一覧。
 // どちらから開いても、同じ紹介パネルが開く。
-import { ROOM, OBJECTS, PROPS, CABLES, TONES, STARS, shadowOf } from '../room.js';
+import { ROOM, OBJECTS, PROPS, CABLES, TONES, STARS, shadowOf, labelFor } from '../room.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const STATUS_LABEL = { public: '公開中', private: '非公開', wip: '制作中' };
@@ -141,12 +141,6 @@ function buildBackdrop(svg) {
   svg.appendChild(sh);
 }
 
-function labelText(o, worksById) {
-  if (o.kind === 'about') return o.thing + '：やまがたについて';
-  const w = worksById[o.target.split('/')[2]];
-  return o.thing + '：' + (w ? w.title : '');
-}
-
 export function mountFlat(root, works, { open }) {
   const worksById = {};
   works.forEach((w) => { worksById[w.id] = w; });
@@ -178,7 +172,7 @@ export function mountFlat(root, works, { open }) {
     const g = s('g', { class: 'obj ' + o.kind, 'data-id': o.id });
     o.parts.forEach((p) => drawPart(g, p));
     if (o.target) {
-      const text = labelText(o, worksById);
+      const text = labelFor(o, worksById);
       g.setAttribute('tabindex', '0');
       g.setAttribute('role', 'button');
       g.setAttribute('aria-label', text + 'を開く');

@@ -1,15 +1,50 @@
-// 3D版（段階3: 表示と視点だけ）。?view=3d のときだけ読み込まれる。
+// 3D版。?view=3d のときだけ読み込まれる。視点は固定（動かせない）。
 // room.js のデータから、箱・円柱だけで部屋を組む。外部のモデルは使わない。
 // 光は全体光1つ + 方向光1つ。あとは自ら光る素材だけ。影は計算せず、床に影の絵を貼る。
+// 3D版は、手前（南）の壁を低くし、扉を西の壁に移すなど、2D版と配置が少し違う。物の名前と役割は共通。
 import * as THREE from 'three';
-import { OrbitControls } from '/assets/vendor/three/OrbitControls.js';
 import { ROOM, OBJECTS, PROPS, CABLES, TONES, GLOW_TONES, shadowOf } from '../room.js';
 
-const WALL_H = 230;
+const WALL_H = 200;       // 北・西・東の壁の高さ
+const SOUTH_WALL_H = 20;  // 手前（南）の壁は低くして、中が見えるようにする
 const WALL_T = 4;
 const cx0 = ROOM.width / 2, cz0 = ROOM.height / 2;   // 部屋の中央（平面座標）
 const X = (x) => x - cx0;                            // 平面 x → 世界 X
 const Z = (y) => y - cz0;                            // 平面 y → 世界 Z（手前が +Z）
+
+// 固定の視点。南の上から、部屋の中央を見下ろす
+export const VIEW = { fov: 36, pitchDeg: 50, margin: 0.93 };
+
+const b = (x, y, w, h, z, ht, tone, extra) => ({ s: 'box', x, y, w, h, z, ht, tone, ...extra });
+const c = (cx, cy, r, z, ht, tone, extra) => ({ s: 'cyl', cx, cy, r, z, ht, tone, ...extra });
+const l = (x1, y1, x2, y2, t, z, tone, extra) => ({ s: 'line', x1, y1, x2, y2, t, z, ht: t, tone, ...extra });
+
+// 3D版だけの色の差（光が強く当たる面が白く飛ばないように、暗い物は少し持ち上げる）
+const TONES_3D = { board: '#7d8a80', rack: '#27382e', rackUnit: '#3a5042', door: '#5a4630', woodDark: '#233328' };
+
+// 3D版だけの配置の差（2D版の見た目は room.js のまま。物の名前と役割は共通）
+const PARTS_3D = {
+  // 扉は西の壁へ（南の壁は低くしたため）
+  'locked-door': [b(6, 198, 12, 46, 0, 180, 'door', { wall: 'W' }), c(14, 236, 2.5, 90, 6, 'brass')],
+  // ラック: 前面（西向き）の機器とランプが見えるようにする
+  'server-rack': [
+    b(352, 222, 36, 70, 0, 150, 'rack'),
+    ...[0, 1, 2, 3, 4].flatMap((i) => [b(349, 226 + i * 12.5, 3, 10, 14 + i * 26, 18, 'rackUnit'), b(348, 229 + i * 12.5, 2, 4, 26 + i * 26, 4, 'led')]),
+  ],
+  // 望遠鏡: 細い部分を太くして、画面で見つけやすくする
+  telescope: [
+    l(322, 140, 310, 156, 3, 0, 'metal'), l(322, 140, 336, 156, 3, 0, 'metal'), l(322, 140, 322, 160, 3, 0, 'metal'),
+    c(322, 140, 3.5, 0, 104, 'metalDark'),
+    l(322, 140, 354, 110, 11, 104, 'tube'),
+    c(354, 110, 6, 102, 14, 'led'),
+  ],
+  // 宇宙船の模型: 大きめに
+  'shelf-ship': [
+    b(135, 5, 70, 14, 120, 3, 'wood'),
+    b(148, 8, 44, 8, 123, 9, 'ship'), b(160, 5, 18, 14, 123, 3, 'ship'), b(184, 8, 6, 8, 132, 10, 'ship'),
+  ],
+};
+const colorOf = (tone) => new THREE.Color(TONES_3D[tone] || TONES[tone]);
 
 // ---- 形を1つの BufferGeometry に束ねる（描画命令を減らす） ----
 function makeAcc() { return { pos: [], nor: [], col: [], idx: [] }; }
@@ -36,16 +71,6 @@ function toGeometry(acc) {
   return g;
 }
 
-const colorOf = (tone) => new THREE.Color(TONES[tone]);
-
-// 平面の長方形（影の絵・光の広がり用）。床の上 y の高さ
-function addFlatQuad(acc, x, y, w, h, yy) {
-  const g = new THREE.PlaneGeometry(w, h);
-  g.rotateX(-Math.PI / 2);
-  g.translate(X(x + w / 2), yy, Z(y + h / 2));
-  addGeo(acc, g, new THREE.Color(1, 1, 1));
-}
-
 function addPart(lit, glow, p) {
   const acc = GLOW_TONES.includes(p.tone) ? glow : lit;
   const color = colorOf(p.tone);
@@ -58,7 +83,7 @@ function addPart(lit, glow, p) {
     g = new THREE.BoxGeometry(Math.hypot(dx, dz), p.t, p.t);
     g.rotateY(-Math.atan2(dz, dx));
     g.translate(X((p.x1 + p.x2) / 2), p.z + p.t / 2, Z((p.y1 + p.y2) / 2));
-  } else if (p.wall) {   // 壁に貼り付いた薄い物。描いた長方形の、壁に沿った長さと位置を使う
+  } else if (p.wall) {   // 壁に貼り付いた薄い物
     const T = 3, inset = WALL_T + T / 2;
     if (p.wall === 'N' || p.wall === 'S') {
       g = new THREE.BoxGeometry(p.w, p.ht, T);
@@ -78,15 +103,15 @@ function addPart(lit, glow, p) {
 function floorTexture() {
   const S = 2, cv = document.createElement('canvas');
   cv.width = ROOM.width * S; cv.height = ROOM.height * S;
-  const c = cv.getContext('2d');
-  c.fillStyle = TONES.floor; c.fillRect(0, 0, cv.width, cv.height);
-  c.strokeStyle = TONES.plank; c.lineWidth = 2;
-  c.beginPath();
+  const c2 = cv.getContext('2d');
+  c2.fillStyle = TONES.floor; c2.fillRect(0, 0, cv.width, cv.height);
+  c2.strokeStyle = TONES.plank; c2.lineWidth = 2;
+  c2.beginPath();
   for (let r = 0, y = 4; y < ROOM.height - 4; r++, y += 20) {
-    if (r) { c.moveTo(0, y * S); c.lineTo(cv.width, y * S); }
-    for (let x = 4 + ((r * 57) % 110); x < ROOM.width - 4; x += 110) { c.moveTo(x * S, y * S); c.lineTo(x * S, (y + 20) * S); }
+    if (r) { c2.moveTo(0, y * S); c2.lineTo(cv.width, y * S); }
+    for (let x = 4 + ((r * 57) % 110); x < ROOM.width - 4; x += 110) { c2.moveTo(x * S, y * S); c2.lineTo(x * S, (y + 20) * S); }
   }
-  c.stroke();
+  c2.stroke();
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -94,41 +119,170 @@ function floorTexture() {
 
 function haloTexture() {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
-  const c = cv.getContext('2d');
-  const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+  const c2 = cv.getContext('2d');
+  const g = c2.createRadialGradient(64, 64, 0, 64, 64, 64);
   g.addColorStop(0, 'rgba(93,255,154,0.55)'); g.addColorStop(1, 'rgba(93,255,154,0)');
-  c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  c2.fillStyle = g; c2.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(cv);
 }
 
 function screenTexture() {
   const cv = document.createElement('canvas'); cv.width = 288; cv.height = 160;
-  const c = cv.getContext('2d');
-  c.fillStyle = '#06180d'; c.fillRect(0, 0, 288, 160);
-  c.fillStyle = '#5dff9a'; c.font = '16px monospace'; c.textBaseline = 'top';
-  ['> ls works/', 'study-tools', 'hoshimi-map', 'baito-map', '> _'].forEach((s, i) => c.fillText(s, 12, 12 + i * 24));
+  const c2 = cv.getContext('2d');
+  c2.fillStyle = '#06180d'; c2.fillRect(0, 0, 288, 160);
+  c2.fillStyle = '#5dff9a'; c2.font = '16px monospace'; c2.textBaseline = 'top';
+  ['> ls works/', 'study-tools', 'hoshimi-map', 'baito-map', '> _'].forEach((s, i) => c2.fillText(s, 12, 12 + i * 24));
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
-// ---- 視点の制限（部屋の外・床下・家具の中に出さない） ----
-const LIMIT = { x: 148, zMin: -98, zMax: 140, yMin: 115, yMax: 340 };
+// ---- 部屋を組む（画面や DOM には触れない。計測用にも使う） ----
+export function buildRoom() {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#050805');
+
+  // 光: 全体光1つ + 方向光1つ（窓の外の月明かり）。影の計算はしない
+  scene.add(new THREE.AmbientLight('#b4e8cc', 2.4));
+  const sun = new THREE.DirectionalLight('#bcd4ff', 1.5);
+  sun.position.set(300, 220, -40);
+  scene.add(sun);
+
+  const statics = [];   // 物ではないもの（床・壁・小物）
+  const add = (m, id) => { m.userData.id = id || null; scene.add(m); return m; };
+
+  // 床
+  statics.push(add(new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.height).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ map: floorTexture() }))));
+
+  // 小物。南の壁の物は外し、観葉植物は扉から離す
+  const props = PROPS.filter((p) => p.wall !== 'S')
+    .map((p) => (p.tone === 'pot' || p.tone === 'leaf' ? { ...p, cx: 54, cy: 280 } : p));
+  // 壁と小物（飾り）を1つの塊に
+  const lit = makeAcc(), glow = makeAcc();
+  const wallColor = colorOf('wall');
+  const wall = (w, d, h, x, z) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, h / 2, z); addGeo(lit, g, wallColor); };
+  wall(ROOM.width, WALL_T, WALL_H, 0, Z(WALL_T / 2));                    // 北
+  wall(ROOM.width, WALL_T, SOUTH_WALL_H, 0, Z(ROOM.height - WALL_T / 2)); // 南（低い）
+  wall(WALL_T, ROOM.height, WALL_H, X(WALL_T / 2), 0);                   // 西
+  wall(WALL_T, ROOM.height, WALL_H, X(ROOM.width - WALL_T / 2), 0);      // 東
+  props.forEach((p) => addPart(lit, glow, p));
+  CABLES.forEach((pts) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      addPart(lit, glow, l(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 1.6, 1, 'cable'));
+    }
+  });
+  statics.push(add(new THREE.Mesh(toGeometry(lit), new THREE.MeshLambertMaterial({ vertexColors: true }))));
+  statics.push(add(new THREE.Mesh(toGeometry(glow), new THREE.MeshBasicMaterial({ vertexColors: true }))));
+
+  // 物（反応する物・飾り）。1つずつ別のメッシュにする（光らせる・拾う・計測するため）
+  const objects = {};
+  OBJECTS.forEach((o) => {
+    const parts = PARTS_3D[o.id] || o.parts;
+    const l1 = makeAcc(), g1 = makeAcc();
+    parts.forEach((p) => addPart(l1, g1, p));
+    const litMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: new THREE.Color('#5dff9a'), emissiveIntensity: 0 });
+    const meshes = [add(new THREE.Mesh(toGeometry(l1), litMat), o.id)];
+    if (g1.pos.length) meshes.push(add(new THREE.Mesh(toGeometry(g1), new THREE.MeshBasicMaterial({ vertexColors: true })), o.id));
+    const box = new THREE.Box3();
+    meshes.forEach((m) => { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); });
+    objects[o.id] = { def: o, parts, meshes, litMat, box, interactive: !!o.target };
+  });
+  // モニターの文字（Canvas）。画面は椅子のほうの面（+Z）
+  const screen = OBJECTS.find((o) => o.id === 'monitor').parts.find((p) => p.detail === 'screen');
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(screen.w - 4, screen.ht - 4), new THREE.MeshBasicMaterial({ map: screenTexture() }));
+  face.position.set(X(screen.x + screen.w / 2), screen.z + screen.ht / 2, Z(screen.y + screen.h) + 0.2);
+  face.userData.id = 'monitor';
+  scene.add(face);
+  objects.monitor.meshes.push(face);
+
+  // 影の絵（床に貼る）と光の広がり。拾う対象には入れない
+  const sh = makeAcc();
+  const allParts = [...props, ...Object.values(objects).flatMap((ob) => ob.parts)];
+  allParts.forEach((p) => {
+    const d = shadowOf(p);
+    if (!d) return;
+    const g = d.s === 'cyl'
+      ? new THREE.CircleGeometry(d.r, 8).rotateX(-Math.PI / 2).translate(X(d.cx), 1.1, Z(d.cy))
+      : new THREE.PlaneGeometry(d.w, d.h).rotateX(-Math.PI / 2).translate(X(d.x + d.w / 2), 1.1, Z(d.y + d.h / 2));
+    addGeo(sh, g, new THREE.Color(1, 1, 1));
+  });
+  const shadowGeo = toGeometry(sh);
+  shadowGeo.deleteAttribute('color');
+  const decals = [new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false }))];
+  const haloMat = new THREE.MeshBasicMaterial({ map: haloTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  [[200, 244, 160], [370, 257, 90]].forEach(([x, y, d]) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(d, d).rotateX(-Math.PI / 2), haloMat);
+    m.position.set(X(x), 1.3, Z(y));
+    decals.push(m);
+  });
+  decals.forEach((m) => scene.add(m));
+
+  // 画面に必ず収めたい点（床の四隅と、壁の上の角）
+  const hx = ROOM.width / 2, hz = ROOM.height / 2;
+  const fitPoints = [];
+  [-1, 1].forEach((sx) => {
+    fitPoints.push(new THREE.Vector3(sx * hx, 0, -hz), new THREE.Vector3(sx * hx, 0, hz));       // 床の四隅
+    fitPoints.push(new THREE.Vector3(sx * hx, WALL_H, -hz), new THREE.Vector3(sx * hx, WALL_H, hz)); // 北・西・東の壁の上
+    fitPoints.push(new THREE.Vector3(sx * hx, SOUTH_WALL_H, hz));                                    // 手前の低い壁の上
+  });
+
+  return { scene, objects, statics, decals, fitPoints };
+}
+
+// ---- 固定の視点: 画面の縦横比に合わせて、部屋全体がちょうど収まる位置に置く ----
+export function fitCamera(camera, w, h, fitPoints, extraMargin = 0) {
+  const aspect = w / h;
+  camera.aspect = aspect;
+  camera.fov = VIEW.fov;
+  const tanV = Math.tan(THREE.MathUtils.degToRad(VIEW.fov / 2)), tanH = tanV * aspect;
+  const p = THREE.MathUtils.degToRad(VIEW.pitchDeg);
+  const dir = new THREE.Vector3(0, -Math.sin(p), -Math.cos(p));   // 北向きに見下ろす
+  const right = new THREE.Vector3(1, 0, 0);
+  const up = new THREE.Vector3(0, Math.cos(p), -Math.sin(p));
+  const m = VIEW.margin - extraMargin;
+  const T = new THREE.Vector3(0, 60, 0);
+  const v = new THREE.Vector3();
+
+  function extent(P) {
+    let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, depth = 0;
+    fitPoints.forEach((pt) => {
+      v.copy(pt).sub(P);
+      const zc = v.dot(dir);
+      const nx = v.dot(right) / (zc * tanH), ny = v.dot(up) / (zc * tanV);
+      minx = Math.min(minx, nx); maxx = Math.max(maxx, nx); miny = Math.min(miny, ny); maxy = Math.max(maxy, ny); depth += zc;
+    });
+    return { minx, maxx, miny, maxy, depth: depth / fitPoints.length };
+  }
+  function place(d) {
+    const P = T.clone().addScaledVector(dir, -d);
+    for (let i = 0; i < 10; i++) {   // 中央に寄せる
+      const e = extent(P);
+      P.addScaledVector(right, ((e.minx + e.maxx) / 2) * tanH * e.depth);
+      P.addScaledVector(up, ((e.miny + e.maxy) / 2) * tanV * e.depth);
+    }
+    const e = extent(P);
+    return { P, ok: (e.maxx - e.minx) / 2 <= m && (e.maxy - e.miny) / 2 <= m };
+  }
+  let lo = 100, hi = 4000;
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (place(mid).ok) hi = mid; else lo = mid; }
+  const P = place(hi).P;
+  camera.position.copy(P);
+  camera.lookAt(P.clone().add(dir));
+  camera.near = 20; camera.far = 3000;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+}
 
 export function mountRoom3d(root) {
-  const heading = document.createElement('h1');
-  heading.className = 'room-title';
-  heading.textContent = 'やまがたの部屋';
-  heading.tabIndex = -1;
-  root.appendChild(heading);
-  const hint = document.createElement('p');
-  hint.className = 'muted';
-  hint.textContent = '3D版（表示と視点の確認用）。ドラッグで回し、ホイールかピンチで寄れます。';
-  root.appendChild(hint);
-
+  root.classList.add('app3d');
   const stage = document.createElement('div');
   stage.className = 'stage3d';
-  root.appendChild(stage);
+  const heading = document.createElement('h1');
+  heading.className = 'room-title room-title3d';
+  heading.textContent = 'やまがたの部屋';
+  heading.tabIndex = -1;
+  root.append(stage, heading);
 
   let renderer;
   try {
@@ -142,126 +296,38 @@ export function mountRoom3d(root) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   const canvas = renderer.domElement;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', '部屋の3D表示。ドラッグで回転、ホイールかピンチで拡大縮小');
+  canvas.setAttribute('aria-label', '部屋の3D表示');
   stage.appendChild(canvas);
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#050805');
+  const room = buildRoom();
+  const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 20, 3000);
 
-  // 光: 全体光1つ + 方向光1つ（窓の外の月明かり）。影の計算はしない
-  scene.add(new THREE.AmbientLight('#b4e8cc', 2.4));
-  const sun = new THREE.DirectionalLight('#bcd4ff', 1.5);
-  sun.position.set(300, 220, -40);
-  scene.add(sun);
-
-  // 床
-  const floorMat = new THREE.MeshLambertMaterial({ map: floorTexture() });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.width, ROOM.height).rotateX(-Math.PI / 2), floorMat);
-  scene.add(floor);
-
-  // 壁（上は開けてある）
-  const lit = makeAcc(), glow = makeAcc();
-  const wallColor = colorOf('wall');
-  const wall = (w, d, x, z) => { const g = new THREE.BoxGeometry(w, WALL_H, d); g.translate(x, WALL_H / 2, z); addGeo(lit, g, wallColor); };
-  wall(ROOM.width, WALL_T, 0, Z(WALL_T / 2));
-  wall(ROOM.width, WALL_T, 0, Z(ROOM.height - WALL_T / 2));
-  wall(WALL_T, ROOM.height, X(WALL_T / 2), 0);
-  wall(WALL_T, ROOM.height, X(ROOM.width - WALL_T / 2), 0);
-
-  // 物（部品）
-  const parts = [...PROPS, ...OBJECTS.flatMap((o) => o.parts)];
-  parts.forEach((p) => addPart(lit, glow, p));
-  // 床のケーブル（細い箱）
-  CABLES.forEach((pts) => {
-    for (let i = 0; i < pts.length - 1; i++) {
-      addPart(lit, glow, { s: 'line', x1: pts[i][0], y1: pts[i][1], x2: pts[i + 1][0], y2: pts[i + 1][1], t: 1.6, z: 1, ht: 1.6, tone: 'cable' });
-    }
-  });
-  scene.add(new THREE.Mesh(toGeometry(lit), new THREE.MeshLambertMaterial({ vertexColors: true })));
-  scene.add(new THREE.Mesh(toGeometry(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
-
-  // 影の絵（床に貼る）
-  const sh = makeAcc();
-  parts.forEach((p) => {
-    const d = shadowOf(p);
-    if (!d) return;
-    if (d.s === 'cyl') {
-      const g = new THREE.CircleGeometry(d.r, 8).rotateX(-Math.PI / 2);
-      g.translate(X(d.cx), 1.1, Z(d.cy));
-      addGeo(sh, g, new THREE.Color(1, 1, 1));
-    } else addFlatQuad(sh, d.x, d.y, d.w, d.h, 1.1);
-  });
-  const shadowGeo = toGeometry(sh);
-  shadowGeo.deleteAttribute('color');
-  scene.add(new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false })));
-
-  // 光の広がり（画面とラックの明かり）
-  const halo = haloTexture();
-  const haloMat = new THREE.MeshBasicMaterial({ map: halo, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  [[200, 244, 160], [370, 240, 90]].forEach(([x, y, d]) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(d, d).rotateX(-Math.PI / 2), haloMat);
-    m.position.set(X(x), 1.3, Z(y));
-    scene.add(m);
-  });
-
-  // モニターの文字（Canvas）。画面は椅子のほうの面（+Z）
-  const screen = OBJECTS.find((o) => o.id === 'monitor').parts.find((p) => p.detail === 'screen');
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(screen.w - 4, screen.ht - 4), new THREE.MeshBasicMaterial({ map: screenTexture() }));
-  face.position.set(X(screen.x + screen.w / 2), screen.z + screen.ht / 2, Z(screen.y + screen.h) + 0.2);
-  scene.add(face);
-
-  // ---- 視点 ----
-  const camera = new THREE.PerspectiveCamera(62, 1, 5, 1200);
-  camera.position.set(0, 310, 110);
-  const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 30, 0);             // 部屋の中央が軸
-  controls.enablePan = false;
-  controls.enableDamping = false;            // 慣性をつけない（動いたときだけ描くため）
-  controls.minDistance = 120;
-  controls.maxDistance = 400;
-  controls.maxPolarAngle = Math.PI * 0.48;   // 床の下に回り込めない
-  controls.minPolarAngle = 0.15;
-  controls.update();
-
-  function clampCamera() {
-    const p = camera.position;
-    p.x = Math.min(LIMIT.x, Math.max(-LIMIT.x, p.x));
-    p.z = Math.min(LIMIT.zMax, Math.max(LIMIT.zMin, p.z));
-    p.y = Math.min(LIMIT.yMax, Math.max(LIMIT.yMin, p.y));
-    camera.lookAt(controls.target);
-  }
-  clampCamera();
-
-  // ---- 動いたときだけ描く ----
+  // ---- 表示が変わるときだけ描く ----
   let frames = 0, queued = false;
   function render() {
     queued = false;
-    renderer.render(scene, camera);
+    renderer.render(room.scene, camera);
     frames++;
-    // 動作確認用の記録（描画命令・三角形・描いた回数・視点の位置）
+    // 動作確認用の記録（描画命令・三角形・描いた回数）
     canvas.dataset.calls = String(renderer.info.render.calls);
     canvas.dataset.triangles = String(renderer.info.render.triangles);
     canvas.dataset.frames = String(frames);
-    canvas.dataset.cam = [camera.position.x, camera.position.y, camera.position.z].map((v) => Math.round(v)).join(',');
   }
   function request() {
     if (queued) return;
     queued = true;
     requestAnimationFrame(render);
   }
-  controls.addEventListener('change', () => { clampCamera(); request(); });
 
   function resize() {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    fitCamera(camera, w, h, room.fitPoints);
     request();
   }
   new ResizeObserver(resize).observe(stage);
   resize();
-  request();
 
   return { heading };
 }

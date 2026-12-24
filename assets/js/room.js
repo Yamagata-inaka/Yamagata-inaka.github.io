@@ -117,3 +117,10 @@ export function shadowOf(p) {
   if (p.s === 'cyl') return { s: 'cyl', cx: p.cx + o, cy: p.cy + o * 1.2, r: p.r };
   return { s: 'box', x: p.x + o, y: p.y + o * 1.2, w: p.w, h: p.h };
 }
+
+// 名札の文言（2D版・3D版で共通）。例: 「望遠鏡：星見マップ」
+export function labelFor(o, worksById) {
+  if (o.kind === 'about') return o.thing + '：やまがたについて';
+  const w = worksById[o.target.split('/')[2]];
+  return o.thing + '：' + (w ? w.title : '');
+}
