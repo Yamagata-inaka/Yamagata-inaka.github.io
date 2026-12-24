@@ -32,3 +32,7 @@
 }
 .ctf-image { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
 .ctf-stars { display: block; width: 100%; max-width: 24rem; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+
+.ctf-nav { margin: 1.5rem 0 0; }
+/* 画面下の「部屋の物」の横の案内 */
+.things3d-note { color: var(--green); font-size: .9rem; }

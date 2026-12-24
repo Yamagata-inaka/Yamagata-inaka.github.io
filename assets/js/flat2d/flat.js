@@ -141,6 +141,11 @@ function buildBackdrop(svg) {
   svg.appendChild(sh);
 }
 
+// CTF の入口。2D版では、押すと「3D版で遊べます」の案内が開くだけ（room.js の物の定義には手を入れない）
+const CTF_DOORS = {
+  whiteboard: { target: '/ctf', text: 'ホワイトボード：書き置き', hit: { x: 0, y: 92, w: 56, h: 106 } },
+};
+
 export function mountFlat(root, works, { open }) {
   const worksById = {};
   works.forEach((w) => { worksById[w.id] = w; });
@@ -169,18 +174,21 @@ export function mountFlat(root, works, { open }) {
   }
 
   OBJECTS.forEach((o) => {
-    const g = s('g', { class: 'obj ' + o.kind, 'data-id': o.id });
+    const door = CTF_DOORS[o.id];
+    const target = o.target || (door && door.target);
+    const hit = o.hit || (door && door.hit);
+    const g = s('g', { class: 'obj ' + (door ? 'ctf' : o.kind), 'data-id': o.id });
     o.parts.forEach((p) => drawPart(g, p));
-    if (o.target) {
-      const text = labelFor(o, worksById);
+    if (target) {
+      const text = door ? door.text : labelFor(o, worksById);
       g.setAttribute('tabindex', '0');
       g.setAttribute('role', 'button');
       g.setAttribute('aria-label', text + 'を開く');
-      g.appendChild(s('rect', { class: 'hit', x: o.hit.x, y: o.hit.y, width: o.hit.w, height: o.hit.h }));
+      g.appendChild(s('rect', { class: 'hit', x: hit.x, y: hit.y, width: hit.w, height: hit.h }));
       // 名前のふだ（触れる/フォーカスで表示）。幅は文字数からの概算
       const w = text.length * 13 + 16;
-      const cx = Math.min(Math.max(o.hit.x + o.hit.w / 2, w / 2 + 6), ROOM.width - w / 2 - 6);
-      const y = o.labelBelow ? o.hit.y + o.hit.h + 4 : o.hit.y - 24;
+      const cx = Math.min(Math.max(hit.x + hit.w / 2, w / 2 + 6), ROOM.width - w / 2 - 6);
+      const y = o.labelBelow ? hit.y + hit.h + 4 : hit.y - 24;
       const tag = s('g', { class: 'tag', 'aria-hidden': 'true' },
         s('rect', { x: cx - w / 2, y, width: w, height: 20, rx: 3 }));
       const t = s('text', { x: cx, y: y + 14, 'text-anchor': 'middle' });
@@ -189,11 +197,11 @@ export function mountFlat(root, works, { open }) {
       g.appendChild(tag);
 
       g.addEventListener('click', () => {
-        if (armedId === o.id) { setArmed(null); open('#' + o.target, g); }
+        if (armedId === o.id) { setArmed(null); open('#' + target, g); }
         else setArmed(o.id);
       });
       g.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open('#' + o.target, g); }
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open('#' + target, g); }
       });
       g.addEventListener('blur', () => { if (armedId === o.id) setArmed(null); });
       nodes[o.id] = g;
@@ -204,7 +212,7 @@ export function mountFlat(root, works, { open }) {
   });
   svg.appendChild(s('rect', { x: 0, y: 0, width: ROOM.width, height: ROOM.height, fill: 'url(#g-vig)', class: 'vig' }));
   // 何もないところに触れたら、名前の表示を消す
-  svg.addEventListener('click', (e) => { if (!e.target.closest('.obj.work, .obj.about')) setArmed(null); });
+  svg.addEventListener('click', (e) => { if (!e.target.closest('.obj.work, .obj.about, .obj.ctf')) setArmed(null); });
   root.appendChild(svg);
 
   // ---- 作品一覧 ----

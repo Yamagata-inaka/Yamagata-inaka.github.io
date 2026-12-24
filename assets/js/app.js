@@ -72,6 +72,7 @@ async function main() {
 
   let flat = null;
   let mode = '2d';
+  let failed3d = false;   // 3Dの起動に失敗したか（失敗した環境には「3D版で開く」を出さない）
   if (wants3d(requested)) {
     try {
       flat = (await import('./room3d/room3d.js')).mountRoom3d(root, works, ctx);
@@ -80,6 +81,7 @@ async function main() {
       // 3Dが起動できなかった。途中まで作った画面を捨てて2D版にする
       root.className = '';
       root.replaceChildren();
+      failed3d = true;
     }
   }
   if (!flat) flat = (await import('./flat2d/flat.js')).mountFlat(root, works, ctx);
@@ -98,7 +100,8 @@ async function main() {
   const panel = createPanel({
     onRequestClose: closePanel,
     barExtra: createToggle(nextView, 'toggle-view toggle-in-panel'),
-    aboutNote: () => (mode === '2d' ? 'CTFはPCの3D版で遊べます' : ctf ? 'この部屋には仕掛けがあります。ホワイトボードから始まります。' : null),
+    aboutNote: () => (mode === '2d' ? 'CTFはPCの3D版で遊べます'
+      : ctf ? { text: 'この部屋には仕掛けがあります。ホワイトボードから始まります。', label: 'CTFの進み具合', href: '#/ctf' } : null),
     workExtras: (w) => (ctf ? ctf.workExtras(w) : null),
   });
   document.body.appendChild(createToggle(nextView, 'toggle-view'));
@@ -147,7 +150,18 @@ async function main() {
       if (r.type === 'work') panel.showWork(r.work, lastTrigger);
       else if (r.type === 'ctf') {
         if (ctf) panel.showNode(ctf.render(r.n), lastTrigger);
-        else panel.showNotice('CTF', 'CTFはPCの3D版で遊べます', lastTrigger);
+        else {
+          // 3Dが動く環境（細かく指せる入力・幅900px以上・WebGL2）でだけ、3D版で開くボタンを出す
+          let go = null;
+          if (!failed3d && wants3d(null)) {
+            go = document.createElement('button');
+            go.type = 'button';
+            go.className = 'panel-close panel-go3d';
+            go.textContent = '3D版で開く';
+            go.addEventListener('click', () => { location.href = location.pathname + '?view=3d#/ctf/1'; });
+          }
+          panel.showNotice('CTF', 'CTFはPCの3D版で遊べます', lastTrigger, go);
+        }
       } else panel.showAbout(lastTrigger);
       current = 'panel';
     }

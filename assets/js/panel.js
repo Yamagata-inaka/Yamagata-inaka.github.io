@@ -83,7 +83,7 @@ function buildWork(w) {
   return frag;
 }
 
-function buildAbout(note) {
+function buildAbout(note) {   // note: 文字列、または { text, label, href }
   const frag = document.createDocumentFragment();
   const head = el('div', 'panel-head');
   head.appendChild(el('h2', 'panel-title', ABOUT.title));
@@ -91,7 +91,11 @@ function buildAbout(note) {
   frag.appendChild(el('p', 'panel-lead', ABOUT.lead));
   frag.appendChild(section('作り方', ...ABOUT.how.map((t) => el('p', null, t))));
   frag.appendChild(section('リンク', linkList(ABOUT.links)));
-  if (note) frag.appendChild(el('p', 'panel-note', note));
+  if (note) {
+    const p = el('p', 'panel-note', typeof note === 'string' ? note : note.text + ' ');
+    if (note.href) { const a = el('a', null, note.label); a.href = note.href; p.appendChild(a); }
+    frag.appendChild(p);
+  }
   return frag;
 }
 
@@ -135,11 +139,12 @@ export function createPanel({ onRequestClose, barExtra, aboutNote, workExtras })
     showAbout(trigger) { this._show(buildAbout(aboutNote && aboutNote()), trigger); },
     // 任意の要素を出す（CTF の画面）。題名は .panel-title にしておく
     showNode(node, trigger) { this._show(node, trigger); },
-    showNotice(title, text, trigger) {
+    showNotice(title, text, trigger, extra) {
       const frag = document.createDocumentFragment();
       const head = el('div', 'panel-head');
       head.appendChild(el('h2', 'panel-title', title));
       frag.append(head, el('p', 'panel-lead', text));
+      if (extra) frag.appendChild(extra);
       this._show(frag, trigger);
     },
     _show(content, trigger) {

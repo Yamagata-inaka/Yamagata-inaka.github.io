@@ -4,15 +4,15 @@
 .plan, .workrow, .panel-close { -webkit-tap-highlight-color: transparent; }
 .plan { display: block; width: 100%; height: auto; margin: 1rem 0 0; background: var(--bg-deep); border: 1px solid var(--line); border-radius: 6px; touch-action: manipulation; }
 .plan .p { stroke: rgba(150, 230, 180, .2); stroke-width: .8; }
-.plan .obj.work .p, .plan .obj.about .p { stroke: rgba(93, 255, 154, .55); }
+.plan .obj.work .p, .plan .obj.about .p, .plan .obj.ctf .p { stroke: rgba(93, 255, 154, .55); }
 .plan .shadow { fill: #000; opacity: .38; }
 .plan .cable { stroke: #2f4a3a; stroke-width: 2; stroke-linejoin: round; }
 .plan .cone { pointer-events: none; }
 .plan .vig, .plan .halo, .plan .halo2, .plan .props, .plan .shadows { pointer-events: none; }
 
 .plan .hit { fill: transparent; }
-.plan .obj.work, .plan .obj.about { cursor: pointer; outline: none; }
-.plan .obj.work:hover .hit, .plan .obj.about:hover .hit,
+.plan .obj.work, .plan .obj.about, .plan .obj.ctf { cursor: pointer; outline: none; }
+.plan .obj.work:hover .hit, .plan .obj.about:hover .hit, .plan .obj.ctf:hover .hit,
 .plan .obj:focus .hit, .plan .obj.armed .hit { stroke: var(--green); stroke-width: 1.5; stroke-dasharray: 4 3; }
 
 .plan .tag { display: none; pointer-events: none; }

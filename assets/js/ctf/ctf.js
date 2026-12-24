@@ -98,6 +98,7 @@ export async function mountCtf({ room, ctx }) {
   let notice = null;
   const hintCount = new Map();               // 段ごとに、開いたヒントの数（ページを開いている間だけ）
   let workExtras = [];                        // attachToWork で足した、作品紹介の末尾
+  let noticed = false;                        // 1段目のパネルを開いたか（ページを開いている間だけ覚える。保存しない）
 
   // ---- 仕掛け（部屋に作用するもの） ----
   const ROOM_HOOKS = {
@@ -120,10 +121,19 @@ export async function mountCtf({ room, ctx }) {
       if (f && h.args && typeof h.args === 'object') f(h.args);   // 知らない名前は無視する
     });
   }
+  // 入口（1段目で押せる物にした物）に、まだ気づかれていなければ、光らせて名札を出し、一覧の横に案内を出す。
+  // 開く前に1段目を解いた状態（保存した進行がある）なら出さない
+  const first = stage1.hooks.find((h) => h && h.name === 'enableObject' && h.args && isStr(h.args.id, 40));
+  function updateGuide() {
+    const need = !!first && !noticed && contents.size === 1;
+    room.pin(need ? first.args.id : null);
+    room.setNote(need ? 'ホワイトボードに書き置きがあります' : null);
+  }
   function applyRoom() {
     room.reset();
     workExtras = [];
     [...contents.keys()].sort((x, y) => x - y).forEach((n) => runRoomHooks(contents.get(n)));
+    updateGuide();
   }
 
   // ---- 開き直したら、順に復号して部屋を戻す。合わない段から後ろは捨てる ----
@@ -180,6 +190,7 @@ export async function mountCtf({ room, ctx }) {
     keys = [];
     notice = null;
     hintCount.clear();
+    noticed = false;
     [...contents.keys()].filter((n) => n !== 1).forEach((n) => contents.delete(n));
     applyRoom();
   }
@@ -333,6 +344,7 @@ export async function mountCtf({ room, ctx }) {
 
   function renderStage(n) {
     const c = contents.get(n);
+    if (n === 1 && !noticed) { noticed = true; updateGuide(); }
     const root = el('div', 'ctf-stage');
     const head = el('div', 'panel-head');
     head.appendChild(el('h2', 'panel-title', c.title));
@@ -348,7 +360,11 @@ export async function mountCtf({ room, ctx }) {
     });
     const sp = c.hooks.find((h) => h && h.name === 'stagePanel');
     if (sp) root.appendChild(answerArea(n, c, sp.args && typeof sp.args === 'object' ? sp.args : {}));
-    root.appendChild(resetControl());
+    const nav = el('p', 'ctf-nav');
+    const back = el('a', null, 'CTFの進み具合');
+    back.href = '#/ctf';
+    nav.appendChild(back);
+    root.append(nav, resetControl());
     return root;
   }
 

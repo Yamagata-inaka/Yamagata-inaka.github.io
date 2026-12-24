@@ -39,3 +39,5 @@ body:has(dialog.panel[open]) { overflow: hidden; }
 .badge-wip { color: #9ccfff; }
 /* パネルの帯の中の切替ボタンは、ページ全体の右上ではなく帯の左に並べる */
 .toggle-view.toggle-in-panel { position: static; }
+
+.panel-go3d { margin-top: 1rem; }

@@ -39,6 +39,8 @@ const PARTS_3D = {
     l(322, 140, 354, 110, 11, 104, 'tube'),
     c(354, 110, 6, 102, 14, 'led'),
   ],
+  // 書き置きのホワイトボード: 固定の視点から文字が読めるよう、北の壁（本棚と宇宙船の棚の上）へ移す
+  whiteboard: [b(24, 4, 188, 12, 146, 50, 'board', { wall: 'N' })],
   // 宇宙船の模型: 大きめに
   'shelf-ship': [
     b(135, 5, 70, 14, 120, 3, 'wood'),
@@ -148,10 +150,10 @@ function handwritingTexture(lines, w, h, bg) {
   const margin = cv.width * 0.05;
   c2.textBaseline = 'alphabetic';
   // いちばん長い行が幅に収まる大きさにする（行の高さにも収める）
-  c2.font = '100px ' + HAND_FONT;
+  c2.font = '700 100px ' + HAND_FONT;
   const widest = Math.max(1, ...lines.map((t) => c2.measureText(t).width));
   const size = Math.min(100 * (cv.width - margin * 2) / widest, (cv.height - margin * 2) / (lines.length * 1.35));
-  c2.font = size + 'px ' + HAND_FONT;
+  c2.font = '700 ' + size + 'px ' + HAND_FONT;
   let seed = 7;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 - 0.5; };
   c2.fillStyle = '#0b1740';
@@ -406,6 +408,7 @@ export function mountRoom3d(root, works, { open }) {
     if (state.focus === id) state.focus = null;
     if (state.hover === id) state.hover = null;
     if (state.armed === id) state.armed = null;
+    if (state.pinned === id) state.pinned = null;
     if (shown === id) { shown = null; o.litMat.emissiveIntensity = 0; }
     room.scene.remove(o.tag);
     o.tag.material.map.dispose();
@@ -431,18 +434,18 @@ export function mountRoom3d(root, works, { open }) {
   }
 
   // ---- 光らせる物: 一覧で選んだ（キーボード）か、マウスを乗せた/1回触れた（タッチ）か、直前に操作したほう ----
-  const state = { focus: null, hover: null, armed: null, last: 'pointer' };
+  const state = { focus: null, hover: null, armed: null, last: 'pointer', pinned: null };   // pinned: 何も触れていないとき光らせておく物（CTF の入口）
   let shown = null;
   Object.values(room.objects).filter((o) => o.interactive).forEach(registerThing);
   function update() {
-    const id = (state.last === 'focus' ? state.focus : state.hover || state.armed) || null;
+    const id = (state.last === 'focus' ? state.focus : state.hover || state.armed) || state.pinned || null;
     canvas.style.cursor = state.hover ? 'pointer' : '';
     if (id === shown) return;
     shown = id;
     things.forEach((o) => {
       const on = o.def.id === id;
       o.litMat.emissiveIntensity = on ? 0.32 : 0;
-      o.surfaceMats.forEach((m) => { m.emissiveIntensity = on ? 0.32 : 0; });
+      o.surfaceMats.forEach((m) => { m.emissiveIntensity = on ? 0.1 : 0; });   // 文字の面は弱めに光らせる（読めなくならないように）
       o.tag.visible = on;
     });
     request();
@@ -510,6 +513,7 @@ export function mountRoom3d(root, works, { open }) {
 
   // ---- CTF の仕掛けが使う窓口（決まった操作だけ。復号した中身をプログラムとして実行することはしない） ----
   const surfaces = [];
+  let note = null;
   const ctf = {
     // 飾りの物を、押せる物にする。名札・段・一覧の名前を決める。作品・自己紹介の物は変えない
     enableObject(id, { thing, title, stage }) {
@@ -540,7 +544,7 @@ export function mountRoom3d(root, works, { open }) {
       else { w = p.w; pos = [X(p.x + p.w / 2), yc, Z(p.y + p.h) + 0.2]; }
       const tex = handwritingTexture(lines, w, p.ht, colorOf(p.tone).getStyle());
       tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      const mat = new THREE.MeshLambertMaterial({ map: tex, emissive: new THREE.Color('#5dff9a'), emissiveIntensity: shown === id ? 0.32 : 0 });
+      const mat = new THREE.MeshLambertMaterial({ map: tex, emissive: new THREE.Color('#5dff9a'), emissiveIntensity: shown === id ? 0.1 : 0 });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, p.ht).rotateY(rotY), mat);
       mesh.position.set(...pos);
       mesh.userData.id = id;
@@ -551,6 +555,22 @@ export function mountRoom3d(root, works, { open }) {
       surfaces.push({ o, mesh });
       request();
       return true;
+    },
+    // まだ気づかれていない入口を、何も触れていないときも光らせて名札を出しておく（動きはつけない）。null で解除
+    pin(id) {
+      const o = id && room.objects[id];
+      state.pinned = o && o.interactive ? id : null;
+      update();
+    },
+    // 画面下の「部屋の物」の横に、案内の一文を出す。null で消す
+    setNote(text) {
+      if (!note && text) {
+        note = document.createElement('span');
+        note.className = 'things3d-note';
+        note.setAttribute('role', 'status');
+        nav.insertBefore(note, ul);
+      }
+      if (note) { note.textContent = text || ''; note.hidden = !text; }
     },
     // 仕掛けで足したものを、全部もとに戻す（「進行を消す」）
     reset() {
