@@ -25,11 +25,10 @@ async function main() {
 
   const panel = createPanel({ onRequestClose: closePanel });
   const is3d = new URLSearchParams(location.search).get('view') === '3d';
+  const ctx = { open(hash, trigger) { lastTrigger = trigger; location.hash = hash; } };
   const flat = is3d
-    ? (await import('./room3d/room3d.js')).mountRoom3d(root, works)
-    : (await import('./flat2d/flat.js')).mountFlat(root, works, {
-        open(hash, trigger) { lastTrigger = trigger; location.hash = hash; },
-      });
+    ? (await import('./room3d/room3d.js')).mountRoom3d(root, works, ctx)
+    : (await import('./flat2d/flat.js')).mountFlat(root, works, ctx);
 
   function parse() {
     const h = location.hash.replace(/^#/, '');

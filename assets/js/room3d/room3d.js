@@ -1,9 +1,10 @@
 // 3D版。?view=3d のときだけ読み込まれる。視点は固定（動かせない）。
+// 操作: マウスを乗せると光って名札が出る → クリックで紹介パネル。画面下の一覧（Tab/Enter）からも同じ。
 // room.js のデータから、箱・円柱だけで部屋を組む。外部のモデルは使わない。
 // 光は全体光1つ + 方向光1つ。あとは自ら光る素材だけ。影は計算せず、床に影の絵を貼る。
 // 3D版は、手前（南）の壁を低くし、扉を西の壁に移すなど、2D版と配置が少し違う。物の名前と役割は共通。
 import * as THREE from 'three';
-import { ROOM, OBJECTS, PROPS, CABLES, TONES, GLOW_TONES, shadowOf } from '../room.js';
+import { ROOM, OBJECTS, PROPS, CABLES, TONES, GLOW_TONES, shadowOf, labelFor } from '../room.js';
 
 const WALL_H = 200;       // 北・西・東の壁の高さ
 const SOUTH_WALL_H = 20;  // 手前（南）の壁は低くして、中が見えるようにする
@@ -274,15 +275,52 @@ export function fitCamera(camera, w, h, fitPoints, extraMargin = 0) {
   camera.updateMatrixWorld(true);
 }
 
-export function mountRoom3d(root) {
+// 名札（Canvas で描いた文字を、画面上で一定の大きさの板に貼る）
+function makeTag(text) {
+  const cv = document.createElement('canvas');
+  const c2 = cv.getContext('2d');
+  const font = '600 28px system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif';
+  c2.font = font;
+  const w = Math.ceil(c2.measureText(text).width) + 36, h = 52;
+  cv.width = w; cv.height = h;
+  c2.font = font;
+  c2.fillStyle = '#000'; c2.strokeStyle = '#5dff9a'; c2.lineWidth = 3;
+  c2.beginPath(); c2.roundRect(2, 2, w - 4, h - 4, 10); c2.fill(); c2.stroke();
+  c2.fillStyle = '#d7f2e0'; c2.textBaseline = 'middle'; c2.fillText(text, 18, h / 2 + 1);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false }));
+  sprite.center.set(0.5, 0);
+  sprite.renderOrder = 10;
+  sprite.visible = false;
+  sprite.userData.aspect = w / h;
+  return sprite;
+}
+
+const TAG_H = 30;   // 名札の高さ（画面上のピクセル）
+
+export function mountRoom3d(root, works, { open }) {
+  const worksById = {};
+  works.forEach((w) => { worksById[w.id] = w; });
   root.classList.add('app3d');
   const stage = document.createElement('div');
   stage.className = 'stage3d';
+  const bar = document.createElement('div');
+  bar.className = 'bar3d';
   const heading = document.createElement('h1');
   heading.className = 'room-title room-title3d';
   heading.textContent = 'やまがたの部屋';
   heading.tabIndex = -1;
-  root.append(stage, heading);
+  const nav = document.createElement('nav');
+  nav.className = 'things3d';
+  nav.setAttribute('aria-label', '部屋の物');
+  const navTitle = document.createElement('span');
+  navTitle.className = 'things3d-title';
+  navTitle.textContent = '部屋の物';
+  const ul = document.createElement('ul');
+  nav.append(navTitle, ul);
+  bar.append(heading, nav);
+  root.append(stage, bar);
 
   let renderer;
   try {
@@ -296,19 +334,42 @@ export function mountRoom3d(root) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   const canvas = renderer.domElement;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', '部屋の3D表示');
+  canvas.setAttribute('aria-label', '部屋の3D表示。物に触れると名前が出ます。同じ物は画面下の一覧からも選べます');
   stage.appendChild(canvas);
 
   const room = buildRoom();
   const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 20, 3000);
+  const things = Object.values(room.objects).filter((o) => o.interactive);
+  const pickables = [...room.statics, ...Object.values(room.objects).flatMap((o) => o.meshes)];
+
+  // 名札と、一覧のボタン
+  things.forEach((o) => {
+    o.label = labelFor(o.def, worksById);
+    o.tag = makeTag(o.label);
+    room.scene.add(o.tag);
+    o.anchor = new THREE.Vector3((o.box.min.x + o.box.max.x) / 2, o.box.max.y + 2, (o.box.min.z + o.box.max.z) / 2);
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'thing3d';
+    btn.textContent = o.def.thing;
+    btn.setAttribute('aria-label', o.label + 'を開く');
+    btn.addEventListener('click', () => open('#' + o.def.target, btn));
+    btn.addEventListener('focus', () => { state.focus = o.def.id; state.last = 'focus'; update(); });
+    btn.addEventListener('blur', () => { if (state.focus === o.def.id) { state.focus = null; update(); } });
+    li.appendChild(btn);
+    ul.appendChild(li);
+    o.button = btn;
+  });
 
   // ---- 表示が変わるときだけ描く ----
   let frames = 0, queued = false;
   function render() {
     queued = false;
+    placeTag();
     renderer.render(room.scene, camera);
     frames++;
-    // 動作確認用の記録（描画命令・三角形・描いた回数）
+    // 動作確認用の記録（描画命令・三角形・描いた回数・光っている物）
     canvas.dataset.calls = String(renderer.info.render.calls);
     canvas.dataset.triangles = String(renderer.info.render.triangles);
     canvas.dataset.frames = String(frames);
@@ -318,6 +379,71 @@ export function mountRoom3d(root) {
     queued = true;
     requestAnimationFrame(render);
   }
+
+  // ---- 光らせる物: 一覧で選んだ（キーボード）か、マウスを乗せた/1回触れた（タッチ）か、直前に操作したほう ----
+  const state = { focus: null, hover: null, armed: null, last: 'pointer' };
+  let shown = null;
+  function update() {
+    const id = (state.last === 'focus' ? state.focus : state.hover || state.armed) || null;
+    canvas.style.cursor = state.hover ? 'pointer' : '';
+    if (id === shown) return;
+    shown = id;
+    canvas.dataset.lit = id || '';   // 動作確認用の記録（光っている物）
+    things.forEach((o) => {
+      const on = o.def.id === id;
+      o.litMat.emissiveIntensity = on ? 0.32 : 0;
+      o.tag.visible = on;
+    });
+    request();
+  }
+
+  // 名札を、物の上に置く（画面の外にはみ出さないように寄せる）
+  function placeTag() {
+    const o = things.find((t) => t.def.id === shown);
+    if (!o) return;
+    const cssW = stage.clientWidth, cssH = stage.clientHeight;
+    const tagW = TAG_H * o.tag.userData.aspect;
+    const ndc = o.anchor.clone().project(camera);
+    let px = (ndc.x + 1) / 2 * cssW, py = (1 - ndc.y) / 2 * cssH;   // 名札の下端の中央（画面上の位置）
+    px = Math.min(Math.max(px, tagW / 2 + 6), cssW - tagW / 2 - 6);
+    py = Math.max(py, TAG_H + 6);
+    const p = new THREE.Vector3(px / cssW * 2 - 1, 1 - py / cssH * 2, ndc.z).unproject(camera);
+    o.tag.position.copy(p);
+    const s = TAG_H * 2 * Math.tan(THREE.MathUtils.degToRad(VIEW.fov / 2)) / cssH;
+    o.tag.scale.set(s * o.tag.userData.aspect, s, 1);
+  }
+
+  // ---- 画面上の点にある物（見えている面で決める）。反応する物なら id を返す ----
+  const ray = new THREE.Raycaster();
+  const ndcPt = new THREE.Vector2();
+  function pick(e) {
+    const r = canvas.getBoundingClientRect();
+    ndcPt.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndcPt, camera);
+    const hit = ray.intersectObjects(pickables, false)[0];
+    const id = hit && hit.object.userData.id;
+    return id && room.objects[id].interactive ? id : null;
+  }
+
+  let pointerType = 'mouse';
+  canvas.addEventListener('pointerdown', (e) => { pointerType = e.pointerType; });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    state.last = 'pointer';
+    state.hover = pick(e);
+    update();
+  });
+  canvas.addEventListener('pointerleave', () => { state.hover = null; update(); });
+  canvas.addEventListener('click', (e) => {
+    const id = pick(e);
+    if (pointerType === 'touch') {            // タッチ: 1回目で名前、2回目で開く（2D版と同じ）
+      state.last = 'pointer';
+      if (id && state.armed === id) { state.armed = null; update(); open('#' + room.objects[id].def.target, room.objects[id].button); }
+      else { state.armed = id; update(); }
+      return;
+    }
+    if (id) open('#' + room.objects[id].def.target, room.objects[id].button);
+  });
 
   function resize() {
     const w = stage.clientWidth, h = stage.clientHeight;
