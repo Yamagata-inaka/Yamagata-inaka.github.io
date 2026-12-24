@@ -144,6 +144,7 @@ function buildBackdrop(svg) {
 // CTF の入口。2D版では、押すと「3D版で遊べます」の案内が開くだけ（room.js の物の定義には手を入れない）
 const CTF_DOORS = {
   whiteboard: { target: '/ctf', text: 'ホワイトボード：書き置き', hit: { x: 0, y: 92, w: 56, h: 106 } },
+  'locked-door': { target: '/ctf', text: '扉：鍵がかかっている', hit: { x: 34, y: 250, w: 58, h: 50 } },
 };
 
 export function mountFlat(root, works, { open }) {

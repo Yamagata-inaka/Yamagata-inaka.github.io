@@ -2,8 +2,12 @@
 // 解いた段の「鍵」だけを localStorage（ymgt-ctf/v1）に保存する。答えそのものは保存しない。
 // 復号した中身はプログラムとして実行しない。決まった名前の仕掛けと、決まった形の引数だけを受け付け、知らない名前は無視する。
 import { ANSWER_FORMAT, b64uDecode, b64uEncode, decryptStage, deriveKeyBytes, normalizeAnswer } from './crypto.js';
+import { CERT_H, CERT_W, DEFAULT_NAME, NAME_MAX, certCode, drawCertificate, normalizeName } from './cert.js';
 
 const STORE_KEY = 'ymgt-ctf/v1';
+const CTF_VERSION = 2;   // このファイルの版。manifest の min がこれより大きければ、古いファイルが残っている（再読み込みを案内する）
+const ROOM_API = 2;      // room3d.js 側の窓口の版（扉の仕掛けがあるのは 2 以上）
+const STALE_NOTICE = '古い版のファイルが残っているようです。ページを再読み込みしてください';
 const BASE = '/ctf/';
 const PARTIAL_NOTICE = '進行の一部を読み直せませんでした。合言葉を入れ直してください';
 const SCOPE = 'scope';   // 段の下の画面（望遠鏡の星の図）。URL は #/ctf/<段>/scope
@@ -48,18 +52,20 @@ function loadCss() {
 // ---- 進行の保存（鍵だけ）。localStorage が使えなくても遊べる（その場かぎりになる） ----
 const store = {
   memoryOnly: false,
+  // 保存するのは、段ごとの鍵と、最後の段を初めて開けた日（年月日だけ）
   read() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
-      if (!raw) return [];
+      if (!raw) return { keys: [], cleared: null };
       const d = JSON.parse(raw);
-      return d && d.v === 1 && Array.isArray(d.keys) && d.keys.every((k) => typeof k === 'string') ? d.keys : [];
+      if (!(d && d.v === 1 && Array.isArray(d.keys) && d.keys.every((k) => typeof k === 'string'))) return { keys: [], cleared: null };
+      return { keys: d.keys, cleared: typeof d.cleared === 'string' && /^\d{4}-\d\d-\d\d$/.test(d.cleared) ? d.cleared : null };
     } catch (e) {
-      return [];
+      return { keys: [], cleared: null };
     }
   },
-  write(keys) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ v: 1, keys })); } catch (e) { this.memoryOnly = true; }
+  write(keys, cleared) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(cleared ? { v: 1, keys, cleared } : { v: 1, keys })); } catch (e) { this.memoryOnly = true; }
   },
   clear() {
     try { localStorage.removeItem(STORE_KEY); } catch (e) { this.memoryOnly = true; }
@@ -93,10 +99,14 @@ export async function mountCtf({ room, ctx }) {
   await loadCss();
   const manifest = await getJson('manifest.json');
   if (!manifest || manifest.v !== 1 || !Array.isArray(manifest.stages) || !Array.isArray(manifest.pending)
-    || !manifest.stages.every((s) => isInt(s.n) && /^stage\d+\.(json|enc)$/.test(s.file))) throw new Error('manifest');
+    || !manifest.stages.every((s) => isInt(s.n) && /^stage\d+\.(json|enc)$/.test(s.file) && (s.final === undefined || s.final === true))) throw new Error('manifest');
   if (Number.isInteger(manifest.rev) && manifest.rev > 0) rev = String(manifest.rev);
   const entryOf = (n) => manifest.stages.find((s) => s.n === n);
-  const totalStages = manifest.stages.length + manifest.pending.length;
+  const finalN = (manifest.stages.find((s) => s.final) || {}).n || null;   // 最後の段（扉の先）。段の数には数えない
+  const totalStages = manifest.stages.filter((s) => !s.final).length + manifest.pending.length;
+  // 古いファイルが残っているか: manifest が求める版に届いていない、または部屋側（room3d.js）が古い
+  const stale = (Number.isInteger(manifest.min) && manifest.min > CTF_VERSION) || !(room.api >= ROOM_API) || typeof ctx.close !== 'function';
+  const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
   const stage1 = await getJson(entryOf(1).file);
   if (!validContent(stage1, 1)) throw new Error('stage1');
@@ -104,6 +114,7 @@ export async function mountCtf({ room, ctx }) {
   const contents = new Map([[1, stage1]]);   // 開いている段の中身
   let keys = [];                              // keys[i] は (i+2)段目のファイルの鍵（base64url）
   let notice = null;
+  let cleared = null;                         // 最後の段を初めて開けた日（YYYY-MM-DD）
   const hintCount = new Map();               // 段ごとに、開いたヒントの数（ページを開いている間だけ）
   let workExtras = [];                        // attachToWork で足した、作品紹介の末尾
   const noticed = new Set();                  // パネルを開いた段（ページを開いている間だけ覚える。保存しない）
@@ -121,11 +132,15 @@ export async function mountCtf({ room, ctx }) {
     surfaceText(a) {
       if (isStr(a.id, 40) && strList(a.lines, 12, 120)) room.surfaceText(a.id, { lines: a.lines });
     },
+    // 扉を開ける。live（いま解いた）なら、パネルを閉じたときに1回だけ動かす。開き直したとき（live でない）は、動かさず開いた状態にする
+    openDoor(a, live) {
+      if (isStr(a.id, 40) && typeof room.openDoor === 'function') room.openDoor(a.id, { play: !!live });
+    },
   };
-  function runRoomHooks(content) {
+  function runRoomHooks(content, live) {
     content.hooks.forEach((h) => {
       const f = h && Object.prototype.hasOwnProperty.call(ROOM_HOOKS, h.name) ? ROOM_HOOKS[h.name] : null;
-      if (f && h.args && typeof h.args === 'object') f(h.args);   // 知らない名前は無視する
+      if (f && h.args && typeof h.args === 'object') f(h.args, !!live);   // 知らない名前は無視する
     });
   }
   // いちばん新しく開いた段の入口（その段で押せる物にした物、または作品につなげた物）に、まだパネルを開いていなければ、光らせて名札を出し、一覧の横に案内を出す。
@@ -149,7 +164,8 @@ export async function mountCtf({ room, ctx }) {
 
   // ---- 開き直したら、順に復号して部屋を戻す。合わない段から後ろは捨てる ----
   async function restore() {
-    const saved = store.read();
+    const { keys: saved, cleared: savedDate } = store.read();
+    cleared = savedDate;
     let ok = 0;
     for (let i = 0; i < saved.length; i++) {
       const n = i + 2, entry = entryOf(n);
@@ -166,7 +182,10 @@ export async function mountCtf({ room, ctx }) {
       }
     }
     keys = saved.slice(0, ok);
-    if (ok < saved.length) { store.write(keys); notice = PARTIAL_NOTICE; }
+    if (!finalN || !contents.has(finalN)) cleared = null;   // 最後の段が開いていなければ、日付は意味がない
+    else if (!cleared) cleared = today();
+    if (ok < saved.length || cleared !== savedDate) store.write(keys, cleared);
+    if (ok < saved.length) notice = PARTIAL_NOTICE;
   }
   await restore();
   applyRoom();
@@ -189,18 +208,20 @@ export async function mountCtf({ room, ctx }) {
       contents.set(entry.n, next);
       keys = keys.slice(0, entry.n - 2);
       keys.push(b64uEncode(keyBytes));
-      store.write(keys);
-      runRoomHooks(next);
+      if (entry.n === finalN && !cleared) cleared = today();
+      store.write(keys, cleared);
+      runRoomHooks(next, true);
     }
     notice = null;
     updateGuide();
     const ar = next.arrival;
-    return { status: 'ok', stage: entry.n, arrival: ar && isStr(ar.text, 200) && isStr(ar.label, 40) ? ar : null };
+    return { status: 'ok', stage: entry.n, arrival: ar && isStr(ar.text, 200) && isStr(ar.label, 40) ? { text: ar.text, label: ar.label, action: ar.action === 'room' ? 'room' : null } : null };
   }
 
   function doReset() {
     store.clear();
     keys = [];
+    cleared = null;
     notice = null;
     hintCount.clear();
     noticed.clear();
@@ -232,6 +253,7 @@ export async function mountCtf({ room, ctx }) {
     return a && typeof a.mime === 'string' && typeof a.data === 'string' && a.data.length <= 700000 ? a : null;
   };
 
+  const certHeadings = [];   // クリア証の見出し（目次から飛ぶ先）
   const BLOCKS = {
     monoBlock(a) {
       const text = isStr(a.text, 4000) ? a.text : strList(a.lines, 60, 200) ? a.lines.join('\n') : null;
@@ -340,6 +362,91 @@ export async function mountCtf({ room, ctx }) {
       row.append(toggle, copy);
       return section('', svg, legend, row, pre);
     },
+    // 解説。見出しと段落のデータだけを受け取り、textContent で出す。先頭に目次を付ける（クリア証があれば、それも目次に入れる）
+    guideDoc(a, c) {
+      if (!Array.isArray(a.sections) || a.sections.length < 1 || a.sections.length > 14 || !a.sections.every((x) => x && isStr(x.h, 80)
+        && (x.p === undefined || strList(x.p, 8, 1500)) && (x.ul === undefined || strList(x.ul, 10, 800)))) return null;
+      const box = el('div', 'ctf-guide');
+      const heads = [];
+      const body = el('div');
+      a.sections.forEach((x) => {
+        const sec = el('section', 'panel-section');
+        const h = el('h3', null, x.h);
+        h.tabIndex = -1;
+        sec.appendChild(h);
+        (x.p || []).forEach((t) => sec.appendChild(el('p', null, t)));
+        if (x.ul) { const ul = el('ul', 'panel-list'); x.ul.forEach((t) => ul.appendChild(el('li', null, t))); sec.appendChild(ul); }
+        body.appendChild(sec);
+        heads.push(h);
+      });
+      certHeadings.length = 0;
+      const toc = el('nav', 'panel-section ctf-toc');
+      toc.setAttribute('aria-label', '目次');
+      toc.appendChild(el('h3', null, '目次'));
+      const ol = el('ul', 'panel-list ctf-toc-list');
+      const go = (h) => { h.scrollIntoView({ block: 'start', behavior: scrollMode() }); h.focus({ preventScroll: true }); };
+      const addToc = (label, getHead) => { const li = el('li'); li.appendChild(button(label, 'ctf-link', () => go(getHead()))); ol.appendChild(li); };
+      heads.forEach((h, i) => addToc(a.sections[i].h, () => h));
+      if (c.hooks.some((x) => x && x.name === 'certificate')) addToc('クリア証', () => certHeadings[0]);
+      toc.appendChild(ol);
+      box.append(toc, body);
+      return box;
+    },
+    // クリア証。ニックネームを入れると、証（Canvas）と確認コードが変わる。名前は保存も送信もしない
+    certificate(a) {
+      let keyBytes = null;
+      try { keyBytes = isStr(a.key, 100) ? b64uDecode(a.key) : null; } catch (e) { keyBytes = null; }
+      if (!keyBytes || keyBytes.length !== 32) return null;
+      const date = cleared || today();
+      const sec = el('section', 'panel-section ctf-cert-sec');
+      const h = el('h3', null, 'クリア証');
+      h.tabIndex = -1;
+      certHeadings.push(h);
+      const id = 'ctf-cert-name';
+      const label = el('label', null, 'ニックネーム（20文字まで。空なら「' + DEFAULT_NAME + '」。保存も送信もしません）');
+      label.htmlFor = id;
+      const input = el('input');
+      input.id = id; input.type = 'text'; input.name = 'ctf-cert-nick'; input.maxLength = NAME_MAX;
+      input.setAttribute('autocomplete', 'off');
+      input.setAttribute('autocapitalize', 'off');
+      input.setAttribute('autocorrect', 'off');
+      input.spellcheck = false;
+      const form = el('div', 'ctf-form');
+      form.append(label, input);
+      const canvas = el('canvas', 'ctf-cert');
+      canvas.width = CERT_W; canvas.height = CERT_H;
+      canvas.setAttribute('role', 'img');
+      const codeLine = el('p', 'ctf-cert-code');
+      const note = el('p', 'muted', '確認コードは、最後まで開けた人が作ったことを示します');
+      let seq = 0;
+      const draw = async () => {
+        const my = ++seq;
+        const name = normalizeName(input.value);
+        const code = await certCode(keyBytes, date, name);
+        if (my !== seq) return;   // 入力が進んだら、古い描画は捨てる
+        drawCertificate(canvas, { name, date, code });
+        canvas.setAttribute('aria-label', 'クリア証。全5段クリア。名前 ' + name + '、日付 ' + date + '、確認コード ' + code);
+        codeLine.textContent = '確認コード: ' + code;
+      };
+      input.addEventListener('input', draw);
+      const save = button('画像で保存', 'ctf-btn ctf-go', () => {
+        canvas.toBlob((blob) => {
+          if (!blob) return;
+          const link = document.createElement('a');
+          link.download = 'ymgt-ctf-cert.png';
+          link.href = URL.createObjectURL(blob);
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+        }, 'image/png');
+      });
+      const row = el('div', 'ctf-row');
+      row.appendChild(save);
+      sec.append(h, form, canvas, codeLine, note, row);
+      draw();
+      return sec;
+    },
     // 前の段のパネルへのボタン
     stageLink(a) {
       if (!isInt(a.stage) || !contents.has(a.stage) || !isStr(a.label, 60)) return null;
@@ -407,7 +514,8 @@ export async function mountCtf({ room, ctx }) {
         if (r.status === 'ok' && r.arrival) {
           // 次の段の入口を知らせ、ボタンで次の段のパネルへ進む
           msg.textContent = r.arrival.text;
-          const to = button(r.arrival.label, 'ctf-btn ctf-go', () => ctx.replace('#/ctf/' + r.stage));
+          // action が room のボタンは、パネルを閉じて部屋に戻る（扉が動くのは、閉じたとき）
+          const to = button(r.arrival.label, 'ctf-btn ctf-go', () => (r.arrival.action === 'room' && typeof ctx.close === 'function' ? ctx.close() : ctx.replace('#/ctf/' + r.stage)));
           if (arrive.firstChild) arrive.replaceChildren();
           arrive.appendChild(to);
           to.focus({ preventScroll: true });
@@ -421,7 +529,7 @@ export async function mountCtf({ room, ctx }) {
       box.append(form, result);
       if (contents.has(n + 1)) {
         const done = el('p', 'ctf-done', 'この段は解けています。');
-        const a = el('a', null, (n + 1) + '段目へ');
+        const a = el('a', null, n + 1 === finalN ? '扉の先へ' : (n + 1) + '段目へ');
         a.href = '#/ctf/' + (n + 1);
         done.appendChild(a);
         box.appendChild(done);
@@ -432,10 +540,11 @@ export async function mountCtf({ room, ctx }) {
   }
 
   function noticeEl() {
-    if (!notice) return null;
-    const p = el('p', 'ctf-notice', notice);
-    p.setAttribute('role', 'status');
-    return p;
+    const texts = [stale ? STALE_NOTICE : null, notice].filter(Boolean);
+    if (!texts.length) return null;
+    const box = el('div', 'ctf-notices');
+    texts.forEach((t) => { const p = el('p', 'ctf-notice', t); p.setAttribute('role', 'status'); box.appendChild(p); });
+    return box;
   }
 
   function renderStage(n) {
@@ -444,9 +553,10 @@ export async function mountCtf({ room, ctx }) {
     const root = el('div', 'ctf-stage');
     const head = el('div', 'panel-head');
     head.appendChild(el('h2', 'panel-title', c.title));
-    head.appendChild(el('span', 'badge badge-wip', n + '段目'));
+    if (n !== finalN) head.appendChild(el('span', 'badge badge-wip', n + '段目'));
     root.appendChild(head);
-    c.body.split('\n').forEach((t) => root.appendChild(el('p', 'panel-lead', t)));
+    if (n === finalN) root.classList.add('ctf-doc');
+    c.body.split('\n').filter(Boolean).forEach((t) => root.appendChild(el('p', 'panel-lead', t)));
     const nt = noticeEl();
     if (nt) root.appendChild(nt);
     c.hooks.forEach((h) => {
@@ -494,18 +604,18 @@ export async function mountCtf({ room, ctx }) {
     const head = el('div', 'panel-head');
     head.appendChild(el('h2', 'panel-title', 'CTF'));
     root.appendChild(head);
-    root.appendChild(el('p', 'panel-lead', contents.size + ' / ' + totalStages + ' 段に進んでいます。'));
+    root.appendChild(el('p', 'panel-lead', [...contents.keys()].filter((n) => n !== finalN).length + ' / ' + totalStages + ' 段に進んでいます。'));
     const nt = noticeEl();
     if (nt) root.appendChild(nt);
     const ul = el('ul', 'panel-list');
     manifest.stages.forEach((s) => {
       const li = el('li');
       if (contents.has(s.n)) {
-        const a = el('a', null, s.n + '段目：' + contents.get(s.n).title);
+        const a = el('a', null, s.final ? contents.get(s.n).title : s.n + '段目：' + contents.get(s.n).title);
         a.href = '#/ctf/' + s.n;
         li.appendChild(a);
       } else {
-        li.textContent = s.n + '段目：まだ開いていません';
+        li.textContent = (s.final ? '扉の先' : s.n + '段目') + '：まだ開いていません';
       }
       ul.appendChild(li);
     });
@@ -518,6 +628,8 @@ export async function mountCtf({ room, ctx }) {
 
   return {
     isUnlocked: (n) => contents.has(n),
+    // 部屋の画面に戻ったとき（パネルを閉じたとき。Esc も同じ）。いま解いて待っている扉の動きがあれば、1回だけ動かす
+    onRoom() { if (typeof room.playDoor === 'function') room.playDoor(); },
     hasSub: (n, sub) => sub === SCOPE && contents.has(n) && !!scopeArgs(contents.get(n)),
     render: (n, sub) => (n && sub === SCOPE ? renderScope(n) : n ? renderStage(n) : renderProgress()),
     // 作品紹介の末尾に足す一文と、段へのボタン（なければ null）

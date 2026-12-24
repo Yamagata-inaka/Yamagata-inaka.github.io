@@ -39,5 +39,20 @@
 .ctf-legend { margin: .5rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
 
 .ctf-nav { margin: 1.5rem 0 0; }
+/* 解説のパネル（扉の先）。ほかの段より少し広い（最大760px） */
+.panel-body:has(.ctf-doc) { max-width: 760px; }
+.ctf-doc h3 { scroll-margin-top: 4.5rem; }
+.ctf-doc h3:focus { outline: none; }
+.ctf-doc h3:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.ctf-toc-list { list-style: none; padding-left: 0; }
+.ctf-link {
+  min-height: 2.75rem; padding: 0; font: inherit; text-align: left; cursor: pointer;
+  color: var(--green); background: none; border: 0; text-decoration: underline;
+}
+.ctf-link:hover, .ctf-link:focus-visible { color: var(--fg); }
+.ctf-doc .panel-section p, .ctf-doc .panel-list li { line-height: 1.8; }
+.ctf-cert-sec .ctf-form { margin-top: .25rem; }
+.ctf-cert { display: block; width: 100%; max-width: 100%; height: auto; margin-top: 1rem; border: 1px solid var(--line); border-radius: 6px; background: #050805; }
+.ctf-cert-code { margin: .75rem 0 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 /* 画面下の「部屋の物」の横の案内 */
 .things3d-note { color: var(--green); font-size: .9rem; }

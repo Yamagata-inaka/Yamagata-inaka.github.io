@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "rev": 4,
+  "rev": 5,
   "stages": [
     {
       "n": 1,
@@ -21,7 +21,13 @@
     {
       "n": 5,
       "file": "stage5.enc"
+    },
+    {
+      "n": 6,
+      "file": "stage6.enc",
+      "final": true
     }
   ],
+  "min": 2,
   "pending": []
 }

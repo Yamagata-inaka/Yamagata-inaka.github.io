@@ -68,6 +68,7 @@ async function main() {
     open(hash, trigger) { lastTrigger = trigger; location.hash = hash; },
     replace(hash) { history.replaceState(null, '', location.pathname + location.search + hash); route(); },
     refresh() { route(); },
+    close() { closePanel(); },   // パネルを閉じて部屋に戻る（×ボタン・Esc と同じ）
   };
 
   let flat = null;
@@ -140,6 +141,7 @@ async function main() {
       panel.hide(lastTrigger || flat.heading);
       current = 'room';
       fromRoom = false;
+      if (ctf) ctf.onRoom();   // 解いた直後なら、扉が動く（1回だけ）
     } else {
       if (current === 'room' && !firstRoute) fromRoom = true;
       if (r.type === 'ctf' && ctf && r.n && (!ctf.isUnlocked(r.n) || (r.sub && !ctf.hasSub(r.n, r.sub)))) {
@@ -160,7 +162,7 @@ async function main() {
             go.textContent = '3D版で開く';
             go.addEventListener('click', () => { location.href = location.pathname + '?view=3d#/ctf/1'; });
           }
-          panel.showNotice('CTF', 'CTFはPCの3D版で遊べます', lastTrigger, go);
+          panel.showNotice('CTF', ['CTFはPCの3D版で遊べます', '扉の先は、3D版で5段目まで解くと開きます'], lastTrigger, go);
         }
       } else panel.showAbout(lastTrigger);
       current = 'panel';

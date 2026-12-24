@@ -41,10 +41,10 @@ const PARTS_3D = {
   ],
   // 書き置きのホワイトボード: 固定の視点から文字が読めるよう、北の壁（本棚と宇宙船の棚の上）へ移す
   whiteboard: [b(24, 4, 188, 12, 146, 50, 'board', { wall: 'N' })],
-  // 宇宙船の模型: 大きめに
+  // 宇宙船の模型: 大きめに。棚を低くして（高さ120→92）、書き置きのホワイトボードから離す
   'shelf-ship': [
-    b(135, 5, 70, 14, 120, 3, 'wood'),
-    b(148, 8, 44, 8, 123, 9, 'ship'), b(160, 5, 18, 14, 123, 3, 'ship'), b(184, 8, 6, 8, 132, 10, 'ship'),
+    b(135, 5, 70, 14, 92, 3, 'wood'),
+    b(148, 8, 52, 8, 95, 20, 'ship'), b(160, 5, 26, 14, 95, 3, 'ship'), b(184, 8, 6, 8, 115, 16, 'ship'),
   ],
 };
 const colorOf = (tone) => new THREE.Color(TONES_3D[tone] || TONES[tone]);
@@ -225,6 +225,25 @@ function buildRoom() {
     meshes.forEach((m) => { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); });
     objects[o.id] = { def: o, parts, meshes, litMat, box, interactive: !!o.target, target: o.target, thing: o.thing, surfaceMats: [] };
   });
+  // 扉: 北の端（蝶番）を軸に、部屋の内側へ開く。形を蝶番が原点になるようにずらし、メッシュのほうを回す
+  const doorDef = objects['locked-door'];
+  const slab = PARTS_3D['locked-door'][0];
+  const hinge = new THREE.Vector3(X(WALL_T + 1.5), 0, Z(slab.y));
+  doorDef.meshes[0].geometry.translate(-hinge.x, 0, -hinge.z);
+  doorDef.meshes[0].position.copy(hinge);
+  // 戸口の光る面（扉が開いたとき、壁の面に見える）と、床に差す薄い光
+  const doorway = new THREE.Mesh(new THREE.PlaneGeometry(slab.h, slab.ht).rotateY(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#5dff9a', transparent: true, opacity: 0, depthWrite: false }));
+  doorway.position.set(X(WALL_T + 0.15), slab.ht / 2, Z(slab.y + slab.h / 2));
+  doorway.visible = false;
+  doorway.userData.id = 'locked-door';
+  const floorLight = new THREE.Mesh(new THREE.PlaneGeometry(120, 120).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: haloTexture(), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  floorLight.position.set(X(26), 1.25, Z(slab.y + slab.h / 2));
+  floorLight.visible = false;
+  scene.add(doorway, floorLight);
+  const door = { o: doorDef, mesh: doorDef.meshes[0], hinge, doorway, floorLight, t: 0 };
+
   // モニターの文字（Canvas）。画面は椅子のほうの面（+Z）
   const screen = OBJECTS.find((o) => o.id === 'monitor').parts.find((p) => p.detail === 'screen');
   const face = new THREE.Mesh(new THREE.PlaneGeometry(screen.w - 4, screen.ht - 4), new THREE.MeshBasicMaterial({ map: screenTexture() }));
@@ -264,7 +283,7 @@ function buildRoom() {
     fitPoints.push(new THREE.Vector3(sx * hx, SOUTH_WALL_H, hz));                                    // 手前の低い壁の上
   });
 
-  return { scene, objects, statics, decals, fitPoints };
+  return { scene, objects, statics, decals, fitPoints, door };
 }
 
 // ---- 固定の視点: 画面の縦横比に合わせて、部屋全体がちょうど収まる位置に置く ----
@@ -514,7 +533,55 @@ export function mountRoom3d(root, works, { open }) {
   // ---- CTF の仕掛けが使う窓口（決まった操作だけ。復号した中身をプログラムとして実行することはしない） ----
   const surfaces = [];
   let note = null;
+
+  // ---- 扉の開け閉め。動く間だけ、毎フレーム描く ----
+  const door = room.door;
+  const reducedMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const DOOR_MS = 1200;
+  let doorPending = false, doorAnim = null;
+  const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+  function setDoor(t) {   // t: 0（閉）〜 1（開）
+    door.t = t;
+    door.mesh.rotation.y = t * Math.PI / 2;
+    door.doorway.visible = t > 0;
+    door.floorLight.visible = t > 0;
+    door.doorway.material.opacity = 0.9 * t;
+    door.floorLight.material.opacity = 0.7 * t;
+    const i = pickables.indexOf(door.doorway);
+    if (t > 0 && i < 0) pickables.push(door.doorway);
+    if (t === 0 && i >= 0) pickables.splice(i, 1);
+  }
+  function placeDoorAnchor() {   // 名札の位置を、いまの扉の上に合わせる
+    door.mesh.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(door.mesh);
+    door.o.anchor.set((box.min.x + box.max.x) / 2, box.max.y + 2, (box.min.z + box.max.z) / 2);
+  }
+  function finishDoor() {
+    if (doorAnim) { cancelAnimationFrame(doorAnim.raf); doorAnim = null; }
+    setDoor(1);
+    if (door.o.anchor) placeDoorAnchor();
+    request();
+  }
+  function playDoor() {
+    if (!doorPending) return;
+    doorPending = false;
+    if (door.o.button) door.o.button.focus({ preventScroll: true });   // パネルを閉じたあと、押した物ではなく、いま開く扉に光と名札を移す
+    if (reducedMotion() || document.hidden) { finishDoor(); return; }
+    const t0 = performance.now();
+    const step = (now) => {
+      if (stopped || !doorAnim) return;
+      const k = Math.min(1, (now - t0) / DOOR_MS);
+      setDoor(ease(k));
+      render();   // 動く間は毎フレーム描く
+      if (k < 1) doorAnim.raf = requestAnimationFrame(step); else finishDoor();
+    };
+    doorAnim = { raf: requestAnimationFrame(step) };
+  }
+  // タブが裏に回ったら、動きを待たずに開いた状態にする
+  document.addEventListener('visibilitychange', () => { if (document.hidden && doorAnim) finishDoor(); });
+
   const ctf = {
+    api: 2,   // 窓口の版（ctf.js が、扉の仕掛けを使えるか確かめる）
     // 飾りの物を、押せる物にする。名札・段・一覧の名前を決める。作品・自己紹介の物は変えない
     enableObject(id, { thing, title, stage }) {
       const o = room.objects[id];
@@ -573,8 +640,20 @@ export function mountRoom3d(root, works, { open }) {
       }
       if (note) { note.textContent = text || ''; note.hidden = !text; }
     },
+    // 扉を開ける。play なら、あとで playDoor が呼ばれたときに1回だけ動かす（それまで閉じたまま）。そうでなければ、すぐ開いた状態にする
+    openDoor(id, { play }) {
+      if (id !== 'locked-door') return false;
+      if (play && !reducedMotion()) { doorPending = true; return true; }
+      doorPending = false;
+      finishDoor();
+      return true;
+    },
+    playDoor,
     // 仕掛けで足したものを、全部もとに戻す（「進行を消す」）
     reset() {
+      if (doorAnim) { cancelAnimationFrame(doorAnim.raf); doorAnim = null; }
+      doorPending = false;
+      setDoor(0);
       surfaces.splice(0).forEach(({ o, mesh }) => {
         room.scene.remove(mesh);
         o.meshes.splice(o.meshes.indexOf(mesh), 1);

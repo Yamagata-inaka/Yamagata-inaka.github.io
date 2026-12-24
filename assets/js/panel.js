@@ -143,7 +143,8 @@ export function createPanel({ onRequestClose, barExtra, aboutNote, workExtras })
       const frag = document.createDocumentFragment();
       const head = el('div', 'panel-head');
       head.appendChild(el('h2', 'panel-title', title));
-      frag.append(head, el('p', 'panel-lead', text));
+      frag.appendChild(head);
+      (Array.isArray(text) ? text : [text]).forEach((t) => frag.appendChild(el('p', 'panel-lead', t)));
       if (extra) frag.appendChild(extra);
       this._show(frag, trigger);
     },
