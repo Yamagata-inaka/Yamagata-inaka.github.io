@@ -353,14 +353,13 @@ export async function mountCtf({ room, ctx }) {
         copy.hidden = pre.hidden;
         toggle.textContent = pre.hidden ? '文字で見る' : '文字を閉じる';
         toggle.setAttribute('aria-expanded', String(!pre.hidden));
-        if (!pre.hidden) reveal(pre);
       });
       toggle.setAttribute('aria-expanded', 'false');
       toggle.setAttribute('aria-controls', 'ctf-star-text');
       const legend = el('p', 'ctf-legend', '★＝1　・＝0　1行が1バイト、上の行から順に読む');
       const row = el('div', 'ctf-row');
       row.append(toggle, copy);
-      return section('', svg, legend, row, pre);
+      return section('', row, legend, pre, svg);   // 「文字で見る」は図の上（開いたとき、スクロールなしで見える位置）
     },
     // 解説。見出しと段落のデータだけを受け取り、textContent で出す。先頭に目次を付ける（クリア証があれば、それも目次に入れる）
     guideDoc(a, c) {
@@ -450,7 +449,8 @@ export async function mountCtf({ room, ctx }) {
     // 前の段のパネルへのボタン
     stageLink(a) {
       if (!isInt(a.stage) || !contents.has(a.stage) || !isStr(a.label, 60)) return null;
-      return section('', button(a.label, 'ctf-btn', (e) => ctx.open('#/ctf/' + a.stage, e.currentTarget)));
+      const sub = a.sub === SCOPE && scopeArgs(contents.get(a.stage)) ? '/' + SCOPE : '';   // sub があれば、その段の下の画面（星の図）へ
+      return section('', button(a.label, 'ctf-btn', (e) => ctx.open('#/ctf/' + a.stage + sub, e.currentTarget)));
     },
   };
 
